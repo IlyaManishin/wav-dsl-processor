@@ -18,30 +18,28 @@ namespace wav_lib
         class WavInterval final : public IWavInterval
         {
         public:
-            WavInterval(std::shared_ptr<WavFile> source, uint32_t begin, uint32_t size,
+            WavInterval(const std::shared_ptr<std::fstream> &source, const std::string &sourcePath,
+                        const TWavHeader &sourceFormat, std::streamoff startPos, uint32_t size,
                         float startSec, float endSec)
-                : source(std::move(source)), begin(begin), size(size), startSec(startSec), endSec(endSec) {}
+                : source(source), sourcePath(sourcePath), sourceFormat(sourceFormat),
+                  startPos(startPos), size(size), startSec(startSec), endSec(endSec) {}
 
             void SetEffect(WavEffects value) override { effect = value; }
-            void SetVolume(float value) override
-            {
-                if (!std::isfinite(value) || value < 0)
-                    throw OperationExc("Volume must be finite and nonnegative");
-                volume = value;
-            }
-            bool IsChangedSound() override { return effect != WavEffects::NORMAL || volume != 1; }
+            void SetVolume(float) override {}
+            bool IsChangedSound() override { return effect != WavEffects::NORMAL; }
             void Print(std::ostream &out) const override
             {
                 out << "Interval: start=" << startSec << ", end=" << endSec;
             }
 
-            std::shared_ptr<WavFile> source;
-            uint32_t begin;
+            std::shared_ptr<std::fstream> source;
+            std::string sourcePath;
+            TWavHeader sourceFormat;
+            std::streamoff startPos;
             uint32_t size;
             float startSec;
             float endSec;
             WavEffects effect = WavEffects::NORMAL;
-            float volume = 1;
         };
 
         bool supported_format(uint16_t channels, uint32_t rate, uint16_t bits)
@@ -58,8 +56,8 @@ namespace wav_lib
             if (!std::isfinite(seconds) || seconds < 0)
                 throw OperationExc("Audio position must be finite and nonnegative");
 
-            double bytes = static_cast<double>(seconds) * header.byteRate;
-            if (bytes >= maxRiffSize)
+            const float bytes = seconds * static_cast<float>(header.byteRate);
+            if (bytes >= static_cast<float>(maxRiffSize))
                 return maxRiffSize;
 
             auto offset = static_cast<uint32_t>(bytes);
@@ -67,16 +65,17 @@ namespace wav_lib
         }
     }
 
-    WavFile::WavFile(const std::string &path, bool create) : path(path)
+    WavFile::WavFile(const std::string &path, bool create)
+        : path(path), file(std::make_shared<std::fstream>())
     {
         auto mode = std::ios::in | std::ios::out | std::ios::binary;
-        file.open(path, create ? mode | std::ios::trunc : mode);
-        if (!create && !file)
+        file->open(path, create ? mode | std::ios::trunc : mode);
+        if (!create && !*file)
         {
-            file.open(path, std::ios::in | std::ios::binary);
+            file->open(path, std::ios::in | std::ios::binary);
             writable = false;
         }
-        if (!file)
+        if (!*file)
             throw WavException("Cannot open file", path);
     }
 
@@ -102,14 +101,14 @@ namespace wav_lib
 
     void WavFile::readHeader()
     {
-        file.seekg(0, std::ios::end);
-        fileEnd = file.tellg();
-        file.seekg(0);
+        file->seekg(0, std::ios::end);
+        fileEnd = file->tellg();
+        file->seekg(0);
         char id[4];
-        if (!file.read(id, 4) || std::memcmp(id, "RIFF", 4) != 0)
+        if (!file->read(id, 4) || std::memcmp(id, "RIFF", 4) != 0)
             throw WavException("Expected a RIFF header", path);
-        header.chunkSize = read_uint32(file);
-        if (!file.read(id, 4) || std::memcmp(id, "WAVE", 4) != 0)
+        header.chunkSize = read_uint32(*file);
+        if (!file->read(id, 4) || std::memcmp(id, "WAVE", 4) != 0)
             throw WavException("Expected a WAVE header", path);
 
         std::streamoff riffEnd = std::streamoff(header.chunkSize) + 8;
@@ -123,10 +122,10 @@ namespace wav_lib
         bool hasData = false;
         for (std::streamoff offset = 12; offset + 8 <= riffEnd;)
         {
-            file.seekg(offset);
-            if (!file.read(id, 4))
+            file->seekg(offset);
+            if (!file->read(id, 4))
                 throw WavException("Truncated WAV chunk header", path);
-            const uint32_t size = read_uint32(file);
+            const uint32_t size = read_uint32(*file);
             const std::streamoff payload = offset + 8;
             const std::streamoff end = payload + size;
             if (end > riffEnd)
@@ -136,12 +135,12 @@ namespace wav_lib
             {
                 if (size < 16)
                     throw WavException("Incomplete PCM format chunk", path);
-                header.audioFormat = read_uint16(file);
-                header.numChannels = read_uint16(file);
-                header.sampleRate = read_uint32(file);
-                header.byteRate = read_uint32(file);
-                header.blockAlign = read_uint16(file);
-                header.bitsPerSample = read_uint16(file);
+                header.audioFormat = read_uint16(*file);
+                header.numChannels = read_uint16(*file);
+                header.sampleRate = read_uint32(*file);
+                header.byteRate = read_uint32(*file);
+                header.blockAlign = read_uint16(*file);
+                header.bitsPerSample = read_uint16(*file);
                 hasFormat = true;
             }
             else if (!hasData && std::memcmp(id, "data", 4) == 0)
@@ -167,22 +166,22 @@ namespace wav_lib
 
     void WavFile::writeInitialHeader()
     {
-        file.write("RIFF", 4);
-        write_uint32(file, header.chunkSize);
-        file.write("WAVEfmt ", 8);
-        write_uint32(file, 16);
-        write_uint16(file, header.audioFormat);
-        write_uint16(file, header.numChannels);
-        write_uint32(file, header.sampleRate);
-        write_uint32(file, header.byteRate);
-        write_uint16(file, header.blockAlign);
-        write_uint16(file, header.bitsPerSample);
-        file.write("data", 4);
-        write_uint32(file, 0);
-        file.flush();
-        if (!file)
+        file->write("RIFF", 4);
+        write_uint32(*file, header.chunkSize);
+        file->write("WAVEfmt ", 8);
+        write_uint32(*file, 16);
+        write_uint16(*file, header.audioFormat);
+        write_uint16(*file, header.numChannels);
+        write_uint32(*file, header.sampleRate);
+        write_uint32(*file, header.byteRate);
+        write_uint16(*file, header.blockAlign);
+        write_uint16(*file, header.bitsPerSample);
+        file->write("data", 4);
+        write_uint32(*file, 0);
+        file->flush();
+        if (!*file)
             throw WavException("Cannot write WAV header", path);
-        dataStart = fileEnd = file.tellp();
+        dataStart = fileEnd = file->tellp();
     }
 
     void WavFile::PrintInfo(std::ostream &out) const noexcept
@@ -205,13 +204,13 @@ namespace wav_lib
     {
         if (!changed)
             return;
-        file.clear();
-        file.seekp(4);
-        write_uint32(file, static_cast<uint32_t>(fileEnd - 8));
-        file.seekp(dataStart - 4);
-        write_uint32(file, header.subchunk2Size);
-        file.flush();
-        if (!file)
+        file->clear();
+        file->seekp(4);
+        write_uint32(*file, static_cast<uint32_t>(fileEnd - 8));
+        file->seekp(dataStart - 4);
+        write_uint32(*file, header.subchunk2Size);
+        file->flush();
+        if (!*file)
             throw WavException("Cannot update WAV sizes", path);
         header.chunkSize = static_cast<uint32_t>(fileEnd - 8);
         changed = false;
@@ -223,7 +222,7 @@ namespace wav_lib
             throw OperationExc("Audio interval start is after its end");
         auto start = std::min<uint64_t>(frame_byte_position(startSec, header), header.subchunk2Size);
         auto end = std::min<uint64_t>(frame_byte_position(endSec, header), header.subchunk2Size);
-        return std::make_shared<WavInterval>(shared_from_this(), static_cast<uint32_t>(start),
+        return std::make_shared<WavInterval>(file, path, header, dataStart + std::streamoff(start),
                                              static_cast<uint32_t>(end - start), startSec, endSec);
     }
 
@@ -235,8 +234,7 @@ namespace wav_lib
         if (!writable)
             throw WavException("File is read-only", path);
 
-        const auto &source = *clip->source;
-        const auto &input = source.header;
+        const auto &input = clip->sourceFormat;
         if (input.numChannels != header.numChannels || input.sampleRate != header.sampleRate ||
             input.bitsPerSample != header.bitsPerSample)
             throw OperationExc("Source and destination WAV formats must have matching sample rate, channels and bit depth");
@@ -253,31 +251,30 @@ namespace wav_lib
             throw OperationExc("Result exceeds the RIFF/WAV size limit");
 
         std::error_code fileError;
-        const bool sameFile = &source == this || std::filesystem::equivalent(source.path, path, fileError);
-        const auto sourcePosition = source.dataStart + clip->begin;
+        const bool sameFile = file == clip->source || std::filesystem::equivalent(clip->sourcePath, path, fileError);
         ByteVector snapshot;
         if (sameFile)
         {
             // Capture the source before writes can move or overwrite overlapping frames.
             snapshot.resize(clip->size);
-            if (!read_file_chunk(clip->source->file, sourcePosition, snapshot.data(), snapshot.size()))
-                throw WavException("Cannot read source interval", source.path);
+            if (!read_file_chunk(*clip->source, clip->startPos, snapshot.data(), snapshot.size()))
+                throw WavException("Cannot read source interval", clip->sourcePath);
         }
 
-        if (growth != 0 && !insert_empty_space(file, oldPaddedEnd, static_cast<uint32_t>(growth)))
+        if (growth != 0 && !insert_empty_space(*file, oldPaddedEnd, static_cast<uint32_t>(growth)))
             throw WavException("Cannot grow audio data", path);
         fileEnd += growth;
         const auto target = dataStart + std::streamoff(position);
-        if (insert && !move_file_range(file, target, target + clip->size, oldSize - position))
+        if (insert && !move_file_range(*file, target, target + clip->size, oldSize - position))
             throw WavException("Cannot move audio for insertion", path);
         if (position > oldSize)
         {
             // Unsigned 8-bit PCM encodes silence at its midpoint.
             auto silence = header.bitsPerSample == 8 ? static_cast<char>(128) : '\0';
-            if (!fill_file_range(file, dataStart + std::streamoff(oldSize), position - oldSize, silence))
+            if (!fill_file_range(*file, dataStart + std::streamoff(oldSize), position - oldSize, silence))
                 throw WavException("Cannot pad audio gap", path);
         }
-        if (newSize % 2 != 0 && !fill_file_range(file, dataStart + std::streamoff(newSize), 1, '\0'))
+        if (newSize % 2 != 0 && !fill_file_range(*file, dataStart + std::streamoff(newSize), 1, '\0'))
             throw WavException("Cannot write RIFF padding byte", path);
 
         const size_t blockSize = clip->IsChangedSound() ? config::SAMPLE_BUFFER_SIZE * header.blockAlign
@@ -288,18 +285,18 @@ namespace wav_lib
             buffer.resize(std::min<size_t>(blockSize, clip->size - offset));
             if (sameFile)
                 std::copy_n(snapshot.data() + offset, buffer.size(), buffer.data());
-            else if (!read_file_chunk(clip->source->file, sourcePosition + offset, buffer.data(), buffer.size()))
-                throw WavException("Cannot read source interval", source.path);
-            apply_effect(buffer, clip->effect, header.numChannels, header.bitsPerSample / 8, clip->volume);
-            if (!write_file_chunk(file, target + offset, buffer.data(), buffer.size()))
+            else if (!read_file_chunk(*clip->source, clip->startPos + offset, buffer.data(), buffer.size()))
+                throw WavException("Cannot read source interval", clip->sourcePath);
+            apply_effect(buffer, clip->effect, header.numChannels, header.bitsPerSample / 8);
+            if (!write_file_chunk(*file, target + offset, buffer.data(), buffer.size()))
                 throw WavException("Cannot write audio interval", path);
             offset += static_cast<uint32_t>(buffer.size());
         }
 
         header.subchunk2Size = static_cast<uint32_t>(newSize);
         changed = true;
-        file.flush();
-        if (!file)
+        file->flush();
+        if (!*file)
             throw WavException("Cannot flush audio data", path);
     }
 

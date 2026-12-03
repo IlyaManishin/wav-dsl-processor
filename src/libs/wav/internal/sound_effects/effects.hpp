@@ -6,5 +6,5 @@
 namespace wav_lib
 {
     void apply_effect(ByteVector &buffer, WavEffects effect, uint32_t channels,
-                      uint32_t bytesPerSample, float volume);
+                      uint32_t bytesPerSample);
 }

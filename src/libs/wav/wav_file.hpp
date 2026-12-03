@@ -4,12 +4,15 @@
 
 namespace wav_lib
 {
-    class WavFile : public IWavFile, public std::enable_shared_from_this<WavFile>
+    class WavFile : public IWavFile
     {
     public:
         static IWavFileSPtr Open(const std::string &path);
         static IWavFileSPtr Create(const std::string &path, uint16_t channels,
                                   uint32_t sampleRate, uint16_t bitsPerSample);
+
+        WavFile(const WavFile &) = delete;
+        WavFile &operator=(const WavFile &) = delete;
 
         void PrintInfo(std::ostream &out) const noexcept override;
         TWavHeader GetHeader() const override { return header; }
@@ -25,7 +28,8 @@ namespace wav_lib
         void writeInitialHeader();
 
         std::string path;
-        std::fstream file;
+        // An interval can still read this stream after the source WavFile is destroyed.
+        std::shared_ptr<std::fstream> file;
         TWavHeader header{};
         std::streamoff dataStart = 0;
         std::streamoff fileEnd = 0;

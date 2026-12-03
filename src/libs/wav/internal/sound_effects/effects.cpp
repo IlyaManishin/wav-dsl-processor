@@ -141,11 +141,10 @@ namespace wav_lib
         }
     }
 
-
     void apply_effect(ByteVector &buffer, WavEffects effect, uint32_t channels,
-                      uint32_t bytesPerSample, float volume)
+                      uint32_t bytesPerSample)
     {
-        if (effect == WavEffects::NORMAL && volume == 1)
+        if (effect == WavEffects::NORMAL)
             return;
 
         // The filters work on signed PCM, while 8-bit WAV samples are unsigned.
@@ -168,21 +167,6 @@ namespace wav_lib
         case WavEffects::DISTORTION:
             distortion_effect(buffer, channels, bytesPerSample);
             break;
-        }
-        if (volume != 1)
-        {
-            const int64_t limit = int64_t(1) << (bytesPerSample * 8 - 1);
-            for (size_t sample = 0; sample < buffer.size(); sample += bytesPerSample)
-            {
-                int64_t value = 0;
-                for (uint32_t byte = 0; byte < bytesPerSample; ++byte)
-                    value |= int64_t(static_cast<unsigned char>(buffer[sample + byte])) << (8 * byte);
-                if (value >= limit)
-                    value -= 2 * limit;
-                value = static_cast<int64_t>(std::clamp(double(value) * volume, double(-limit), double(limit - 1)));
-                for (uint32_t byte = 0; byte < bytesPerSample; ++byte)
-                    buffer[sample + byte] = static_cast<char>((value >> (8 * byte)) & 0xFF);
-            }
         }
         if (bytesPerSample == 1)
             for (auto &sample : buffer)

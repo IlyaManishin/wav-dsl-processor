@@ -26,6 +26,19 @@ TEST(WavFileTest, OverwritesAndPadsWithSilentFrames)
     EXPECT_DOUBLE_EQ(reader.OpenWav(dstPath)->GetDurationSec(), 1.5);
 }
 
+TEST(WavFileTest, PreservesFractionalFrameBoundaries)
+{
+    TestFiles files;
+    const auto source = files.path("source.wav");
+    const auto output = files.path("output.wav");
+    wav_fixture::write(source, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9}, 10);
+    auto wav = WavReader().OpenWav(source);
+    auto dest = WavReader().CreateWav(output, 1, 10);
+    dest->WriteInterval(wav->GetInterval(0.7f, 0.8f), 0);
+    dest->Save();
+    EXPECT_EQ(wav_fixture::read_samples(output), (std::vector<int16_t>{7}));
+}
+
 TEST(WavFileTest, InsertsAnOverlappingIntervalAndPreservesMetadata)
 {
     TestFiles files;
@@ -86,7 +99,7 @@ TEST(WavFileTest, RejectsTruncatedAndMisalignedAudio)
     EXPECT_THROW(WavReader().OpenWav(path), WavException);
 }
 
-TEST(WavFileTest, ChecksBoundsAndKeepsSourceAlive)
+TEST(WavFileTest, ReadsIntervalAfterWavFileDestruction)
 {
     TestFiles files;
     const auto path = files.path("source.wav");
@@ -100,7 +113,9 @@ TEST(WavFileTest, ChecksBoundsAndKeepsSourceAlive)
 
     auto empty = wav->GetInterval(3, 4);
     auto interval = wav->GetInterval(0, 1);
+    const std::weak_ptr<IWavFile> sourceFile = wav;
     wav.reset();
+    EXPECT_TRUE(sourceFile.expired());
     auto dest = WavReader().CreateWav(output, 1, 4);
     dest->WriteInterval(empty, 10);
     EXPECT_DOUBLE_EQ(dest->GetDurationSec(), 0);
