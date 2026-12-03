@@ -47,24 +47,20 @@ TEST(CmdMixTest, TwoIntervalsTotalDuration30Sec)
     auto header = src->GetHeader();
     reader.CreateWav(dstPath, header.numChannels, header.sampleRate, header.bitsPerSample);
 
-    Args args;
+    const auto mix = [&](float destination, float start, float end)
+    {
+        Args args;
+        args.reserve(5);
+        args.emplace_back(std::in_place_type<std::string>, dstPath);
+        args.emplace_back(std::in_place_type<float>, destination);
+        args.emplace_back(std::in_place_type<std::string>, srcPath);
+        args.emplace_back(std::in_place_type<float>, start);
+        args.emplace_back(std::in_place_type<float>, end);
+        return cmd_mix(args);
+    };
 
-    args.push_back(dstPath);
-    args.push_back(0.0f);
-    args.push_back(srcPath);
-    args.push_back(0.0f);
-    args.push_back(10.0f);
-
-    EXPECT_TRUE(cmd_mix(args));
-
-    args.clear();
-    args.push_back(dstPath);
-    args.push_back(10.0f);
-    args.push_back(srcPath);
-    args.push_back(20.0f);
-    args.push_back(40.0f);
-
-    EXPECT_TRUE(cmd_mix(args));
+    EXPECT_TRUE(mix(0, 0, 10));
+    EXPECT_TRUE(mix(10, 20, 40));
 
     auto result = reader.OpenWav(dstPath);
     ASSERT_TRUE(result);
