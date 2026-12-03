@@ -1,6 +1,6 @@
 #pragma once
 
-#include "internal/exceptions.hpp"
+#include "wav/exceptions.hpp"
 
 #include <cstdint>
 #include <fstream>

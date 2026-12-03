@@ -1,9 +1,9 @@
 #include "sample_reader.hpp"
-#include "../wav.hpp"
+#include "wav/wav.hpp"
 #include "config.hpp"
 #include "sound_effects/effects.hpp"
 #include "types.hpp"
-#include "exceptions.hpp"
+#include "wav/exceptions.hpp"
 
 #include "cassert"
 #include "cstring"

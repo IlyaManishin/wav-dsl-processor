@@ -1,9 +1,9 @@
 #pragma once
 
-#include "../wav.hpp"
+#include "wav/wav.hpp"
 #include "config.hpp"
 #include "types.hpp"
-#include "exceptions.hpp"
+#include "wav/exceptions.hpp"
 #include "wav_utils.hpp"
 
 #include <cinttypes>

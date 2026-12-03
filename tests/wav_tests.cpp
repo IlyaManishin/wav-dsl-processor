@@ -1,6 +1,6 @@
 #include "test_paths.hpp"
 
-#include "../src/command_executor/cmd_commands.hpp"
+#include "command_executor/cmd_commands.hpp"
 #include "cmd_parser/cmd_parser.hpp"
 #include "wav/internal/config.hpp"
 #include "wav/internal/types.hpp"

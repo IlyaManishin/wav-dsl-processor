@@ -1,4 +1,4 @@
-#include "internal/exceptions.hpp"
+#include "wav/exceptions.hpp"
 #include "wav_file.hpp"
 
 #include <iostream>

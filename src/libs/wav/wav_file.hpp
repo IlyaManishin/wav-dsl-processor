@@ -1,4 +1,4 @@
-#include "wav.hpp"
+#include "wav/wav.hpp"
 
 #include <cstdint>
 #include <cstdlib>

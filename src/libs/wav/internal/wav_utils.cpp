@@ -1,7 +1,7 @@
 #include "wav_utils.hpp"
 #include "config.hpp"
 #include "types.hpp"
-#include "exceptions.hpp"
+#include "wav/exceptions.hpp"
 
 #include <cinttypes>
 #include <fstream>

@@ -1,6 +1,6 @@
-#include "file_executor.hpp"
+#include "wav_dsl/file_executor.hpp"
 #include "file_parser/parser.hpp"
-#include "interpreter.hpp"
+#include "interpreter/interpreter.hpp"
 
 #include <exception>
 #include <iostream>

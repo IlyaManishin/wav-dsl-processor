@@ -2,7 +2,7 @@
 
 #include "cmd_parser/cmd_parser.hpp"
 #include "command_executor.hpp"
-#include "file_executor.hpp"
+#include "wav_dsl/file_executor.hpp"
 #include "file_parser/parser.hpp"
 #include "wav/wav.hpp"
 
