@@ -2,31 +2,19 @@
 
 [![Build and test](https://github.com/IlyaManishin/wav-dsl-processor/actions/workflows/ci.yml/badge.svg)](https://github.com/IlyaManishin/wav-dsl-processor/actions/workflows/ci.yml)
 
-WAV DSL Processor edits uncompressed PCM audio from a command line or an indentation-based scripting language. A C lexer feeds a C++ recursive-descent parser, and a tree-walk interpreter executes the resulting AST against the WAV engine.
+WAV DSL Processor edits PCM WAV files from the command line. Use its small scripting language to run several edits together.
 
-## Features
+## What it can do
 
-- Assignments, numeric and string literals, booleans, function and method calls, and nested `if/else` blocks.
-- WAV inspection and creation, interval extraction, overwrite and insertion, and silence padding.
-- Bass boost, high-frequency boost, aggressive bass, and soft-clipping distortion.
-- RIFF/WAVE PCM at 8, 16, 24, or 32 bits per sample. Transfers require matching sample rates, channel counts, and sample widths.
-- Script output to stdout or a log file. Syntax and runtime diagnostics go to stderr with a nonzero exit status.
+- **Edit WAV files.** Create files, check their format and duration, and copy, overwrite, or insert clips.
+- **Apply effects.** Choose bass boost, strong bass boost, high-frequency boost, or soft-clipping distortion.
+- **Script your edits.** Use variables, numbers, strings, booleans, function and method calls, and nested `if/else` blocks.
 
-## Architecture
+The processor supports 8-, 16-, 24-, and 32-bit PCM WAV. Files must have the same sample rate, channel count, and bit depth to copy clips between them. Writing past the end of a file fills the gap with silence.
 
-```text
-CLI ── config ──> C lexer ──> recursive-descent parser ──> AST
- │                                                         │
- └─ info / create / mix / effect ──> WAV engine <── tree-walk interpreter
-```
+## DSL example
 
-The lexer tracks indentation and source positions. The parser builds the AST for statements, calls, and arguments. The interpreter resolves variables and dispatches built-ins. The WAV engine validates RIFF chunks, moves sample frames, and applies effects in blocks. It preserves ancillary chunks when editing a file in place.
-
-The public headers in [include/](include/) expose script execution and WAV operations through the `sound_processor_core` CMake target. The `sound_processor` executable adds argument parsing and command dispatch.
-
-## DSL syntax and examples
-
-[apply_effects.dsl](examples/apply_effects.dsl) opens a WAV, extracts its first half-second, applies a bass filter, and writes the frames to a fresh output file.
+This script takes the first half-second of `tone.wav`, boosts the bass, and saves the clip as `processed.wav`. [Full example](examples/apply_effects.dsl)
 
 ```python
 if exists("tone.wav"):
@@ -41,13 +29,14 @@ else:
     print("Generate tone.wav before running this script.")
 ```
 
-Use four spaces per block level. Times are in seconds, and `time()` also accepts an `H:M:S` string. The final argument to `write_interval` selects overwrite (`False`) or insertion (`True`). New files created by the CLI and DSL use stereo 16-bit PCM at 44.1 kHz. The DSL accepts both `distortion` and the original `distorsion` spelling.
+- Indent four spaces for each block level.
+- Use seconds for audio positions. `time()` converts an `H:M:S` string to seconds.
+- Pass `False` to `write_interval` to overwrite audio or `True` to insert it.
+- Both `distortion` and the original `distorsion` spelling work in scripts.
 
 ## Build and run
 
-Use CMake 3.20 or newer, a C11 compiler, and a C++20 compiler. CMake uses an installed GoogleTest package or downloads the pinned source archive on first configure. Set `-DBUILD_TESTING=OFF` for a dependency-free CLI build.
-
-Run from the repository root with a single-config generator such as Ninja or Unix Makefiles.
+You need CMake 3.20 or newer, a C11 compiler, and a C++20 compiler. Run these commands from the repository root with Ninja or Unix Makefiles.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -55,7 +44,9 @@ cmake --build build --parallel
 ./build/bin/sound_processor --help
 ```
 
-Generate a short test tone with Python 3 and run the example.
+### Run the example
+
+Generate a tone with Python 3, then run the script.
 
 ```sh
 python3 examples/generate_tone.py tone.wav
@@ -63,12 +54,32 @@ python3 examples/generate_tone.py tone.wav
 ./build/bin/sound_processor info processed.wav
 ```
 
-See [examples/](examples/) for interval assembly and an isolated CLI and DSL demo.
+The output is a half-second WAV. The CLI and DSL create stereo, 16-bit files at 44.1 kHz by default.
 
-## Running tests
+Script output goes to the terminal or to a log file passed after the script path. Errors go to stderr, and the CLI returns a nonzero exit code. [More examples](examples/)
+
+## How it works
+
+```text
+DSL script → C lexer → C++ parser → AST → Interpreter → WAV engine
+```
+
+1. The lexer reads the script and keeps track of indentation and source positions.
+2. The recursive-descent parser turns tokens into an abstract syntax tree (AST).
+3. The interpreter walks the tree, reads and sets variables, and calls built-in functions.
+
+The `config` command runs a script. Commands such as `info` and `mix` use the WAV engine directly.
+
+The engine checks RIFF chunks, moves sample frames, and applies effects in blocks. It keeps metadata chunks when editing a file in place.
+
+The `sound_processor_core` library exposes the WAV and script APIs. The `sound_processor` executable adds the command-line interface. [Public headers](include/)
+
+## Tests
 
 ```sh
 ctest --test-dir build --output-on-failure
 ```
 
-Tests cover parser diagnostics, command-line errors, RIFF validation and chunk preservation, sample-level overwrite, insertion and effects, and execution of a complete DSL script. The audio fixtures are generated during the tests.
+The tests generate their own WAV files. They check copy and insert operations, effects at the sample level, WAV validation and metadata, parser and CLI errors, and a full script from input WAV to output WAV.
+
+CMake uses an installed GoogleTest package or downloads a pinned release. Set `-DBUILD_TESTING=OFF` to build the core and CLI without GoogleTest.
