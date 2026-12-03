@@ -1,132 +1,74 @@
-# Sound Processor & Python-like DSL Interpreter
+# WAV DSL Processor
 
-A WAV audio processing suite with a custom, handwritten interpreter for a Python-style scripting language.
+[![Build and test](https://github.com/IlyaManishin/wav-dsl-processor/actions/workflows/ci.yml/badge.svg)](https://github.com/IlyaManishin/wav-dsl-processor/actions/workflows/ci.yml)
 
-Instead of writing a rigid command-line filter, this project implements a full compilation pipeline — a lexical tokenizer in C that tracks indentation, a recursive descent AST parser in C++, a tree-walk interpreter with dynamic typing, and a 16-bit PCM audio engine.
+WAV DSL Processor edits uncompressed PCM audio from a command line or an indentation-based scripting language. A C lexer feeds a C++ recursive-descent parser, and a tree-walk interpreter executes the resulting AST against the WAV engine.
 
----
+## Features
 
-## The Big Idea: Handwritten Python-like DSL
+- Assignments, numeric and string literals, booleans, function and method calls, and nested `if/else` blocks.
+- WAV inspection and creation, interval extraction, overwrite and insertion, and silence padding.
+- Bass boost, high-frequency boost, aggressive bass, and soft-clipping distortion.
+- RIFF/WAVE PCM at 8, 16, 24, or 32 bits per sample. Transfers require matching sample rates, channel counts, and sample widths.
+- Script output to stdout or a log file. Syntax and runtime diagnostics go to stderr with a nonzero exit status.
 
-The core highlight of this project is its scripting language. You can automate audio processing tasks using a clean, Python-like syntax with significant indentation:
+## Architecture
+
+```text
+CLI ── config ──> C lexer ──> recursive-descent parser ──> AST
+ │                                                         │
+ └─ info / create / mix / effect ──> WAV engine <── tree-walk interpreter
+```
+
+The lexer tracks indentation and source positions. The parser builds the AST for statements, calls, and arguments. The interpreter resolves variables and dispatches built-ins. The WAV engine validates RIFF chunks, moves sample frames, and applies effects in blocks. It preserves ancillary chunks when editing a file in place.
+
+The public headers in [include/](include/) expose script execution and WAV operations through the `sound_processor_core` CMake target. The `sound_processor` executable adds argument parsing and command dispatch.
+
+## DSL syntax and examples
+
+[apply_effects.dsl](examples/apply_effects.dsl) opens a WAV, extracts its first half-second, applies a bass filter, and writes the frames to a fresh output file.
 
 ```python
-# Check source, create destination, and slice audio
-if exists("tests/tests_data/wav_lib/media/Smoke.wav"):
-    src = open_wav("tests/tests_data/wav_lib/media/Smoke.wav")
-    dest = create_wav("output.wav")
-
-    # Time conversion: H:M:S format into seconds
-    t_start = time("0:0:10")
-    t_end   = time("0:0:25")
-
-    # Extract slice, apply audio filter, and mix
-    clip = src.get_interval(t_start, t_end)
+if exists("tone.wav"):
+    source = open_wav("tone.wav")
+    output = create_wav("processed.wav")
+    start = time("0:0:0")
+    clip = source.get_interval(start, 0.5)
     clip.set_effect("bass")
-
-    dest.write_interval(clip, t_start, False)
-    print("Track processed successfully!")
+    output.write_interval(clip, start, False)
+    print("Wrote processed.wav")
 else:
-    print("Source audio file not found.")
+    print("Generate tone.wav before running this script.")
 ```
 
----
+Use four spaces per block level. Times are in seconds, and `time()` also accepts an `H:M:S` string. The final argument to `write_interval` selects overwrite (`False`) or insertion (`True`). New files created by the CLI and DSL use stereo 16-bit PCM at 44.1 kHz. The DSL accepts both `distortion` and the original `distorsion` spelling.
 
-## How the Engine Works
+## Build and run
 
-```
-Script Text (.dsl)
-       │
-       ▼
-[ C Tokenizer ]         ──> Tracks 4-space indentation; emits INDENT, DEDENT, NEWLINE
-       │
-       ▼
-[ C++ AST Parser ]      ──> Recursive descent; builds Abstract Syntax Tree
-       │
-       ▼
-[ Tree Interpreter ]    ──> Scopes, variable storage, dynamic type system (ExObj)
-       │
-       ▼
-[ WAV Audio Core ]      ──> 16-bit PCM reader/writer, sample manipulation & filters
+Use CMake 3.20 or newer, a C11 compiler, and a C++20 compiler. CMake uses an installed GoogleTest package or downloads the pinned source archive on first configure. Set `-DBUILD_TESTING=OFF` for a dependency-free CLI build.
+
+Run from the repository root with a single-config generator such as Ninja or Unix Makefiles.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+./build/bin/sound_processor --help
 ```
 
-### 1. Lexer / Tokenizer (`src/libs/file_parser/tokenizer/`)
-Written in C. It implements an indentation stack that tracks leading whitespace (treating tabs as 4 spaces) and automatically synthesizes `INDENT` and `DEDENT` tokens just like Python's lexer. It also handles string literals (single, double, and backtick quotes), numeric literals, identifiers, and symbols.
+Generate a short test tone with Python 3 and run the example.
 
-### 2. AST Parser (`src/libs/file_parser/`)
-A recursive descent parser in C++. It parses statements into an Abstract Syntax Tree representing:
-- Assignments (`ident = expr`)
-- Function calls (`open_wav(...)`, `time(...)`, `print(...)`)
-- Method invocations (`file.get_interval(...)`, `interval.set_effect(...)`)
-- Conditionals (`if <predicate>: ... else: ...`)
+```sh
+python3 examples/generate_tone.py tone.wav
+./build/bin/sound_processor config examples/apply_effects.dsl
+./build/bin/sound_processor info processed.wav
+```
 
-### 3. Tree-Walk Interpreter (`src/interpreter/tree_interpreter/`)
-Executes the AST directly using a runtime object system (`ExObj`):
-- **Dynamic types**: `WavFileType`, `WavIntervalType`, `FloatType`, `StringType`, `BoolType`
-- **Variable environments**: A symbol table for storing and resolving variables
-- **Predicates**: `exists(path)` checks file availability for branching logic
-- **Built-in functions**: `open_wav`, `create_wav`, `time("H:M:S")`, `print`
+See [examples/](examples/) for interval assembly and an isolated CLI and DSL demo.
 
-### 4. WAV Audio Engine (`src/libs/wav/`)
-Manipulates 16-bit PCM stereo/mono WAV containers:
-- Reads and validates standard RIFF/WAV headers
-- Slices arbitrary temporal intervals
-- Mixes and inserts audio segments with automatic zero-padding
-- DSP filters:
-  - `normal` — clean pass-through
-  - `bass` — low-frequency amplification
-  - `hach_lada` — aggressive low-end saturation
-  - `raise_high` — high-frequency boost
-  - `distortion` — signal clipping and drive (spelled `distorsion` in the DSL)
+## Running tests
 
----
-
-## Building and Testing
-
-Prerequisites: CMake 3.20 or newer, a C compiler, a C++23 compiler, and GoogleTest.
-
-For the full test suite and demos, place compatible 16-bit PCM WAV files at
-`tests/tests_data/wav_lib/media/Smoke.wav` and `tests/tests_data/wav_lib/media/Alive.wav`.
-The audio tests use intervals through 105 seconds in `Smoke.wav` and 110 seconds in `Alive.wav`.
-The original local media and generated WAV files are excluded from Git.
-
-```bash
-# Build the project
-cmake -B build -S .
-cmake --build build
-
-# Run unit tests (CLI parser, tokenizer, AST parser, WAV reader, effects)
+```sh
 ctest --test-dir build --output-on-failure
 ```
 
----
-
-## CLI Interface
-
-In addition to DSL scripts, the program can be driven directly via terminal commands:
-
-| Command | Usage | Description |
-|---|---|---|
-| `help` | `sound_processor help` | Print help message |
-| `info` | `sound_processor info <file.wav>` | Display WAV header info (sample rate, channels, duration) |
-| `create` | `sound_processor create <file.wav>` | Create a blank WAV container |
-| `mix` | `sound_processor mix <out> <outSec> <in> <inStart> <inEnd>` | Copy a time interval from one file into another |
-| `effect` | `sound_processor effect <effect> <file.wav> [start] [end]` | Apply audio filter (`bass`, `distortion`, `raise_high`, etc.) |
-| `config` | `sound_processor config <script.dsl> [log.txt]` | Execute a Python-like DSL script |
-
----
-
-## Examples
-
-Runnable example scripts and a bash demo are in [**`examples/`**](examples/):
-
-```bash
-# Run a DSL mixing script
-./build/bin/sound_processor config examples/mix_audio.dsl
-
-# Run an effects demonstration
-./build/bin/sound_processor config examples/apply_effects.dsl
-
-# Run the complete automated workflow demo
-./examples/workflow_demo.sh
-```
+Tests cover parser diagnostics, command-line errors, RIFF validation and chunk preservation, sample-level overwrite, insertion and effects, and execution of a complete DSL script. The audio fixtures are generated during the tests.

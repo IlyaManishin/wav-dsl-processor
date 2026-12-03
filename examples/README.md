@@ -1,35 +1,19 @@
 # Examples
 
-Sample scripts and workflow for `sound_processor`.
+Generate a one-second PCM input from the repository root.
 
----
-
-## Files
-
-- [**`mix_audio.dsl`**](mix_audio.dsl) — opens files, extracts an interval, and mixes it into a new WAV file.
-- [**`apply_effects.dsl`**](apply_effects.dsl) — applies audio effects (`bass`, `raise_high`, `distortion`).
-- [**`workflow_demo.sh`**](workflow_demo.sh) — demo bash script running basic CLI commands and DSL scripts.
-
----
-
-## How to Run
-
-Run the commands below from the repository root. See the [build instructions](../README.md#building-and-testing) for the WAV inputs.
-
-Build the project first:
-
-```bash
-cmake -B build -S . && cmake --build build
+```sh
+python3 examples/generate_tone.py tone.wav
 ```
 
-Run a DSL script:
+- [mix_audio.dsl](mix_audio.dsl) assembles two quarter-second excerpts into one output.
+- [apply_effects.dsl](apply_effects.dsl) applies bass filtering to a half-second excerpt.
+- [workflow_demo.sh](workflow_demo.sh) generates input and runs CLI and DSL commands in a temporary directory.
 
-```bash
+```sh
 ./build/bin/sound_processor config examples/mix_audio.dsl
+./build/bin/sound_processor config examples/apply_effects.dsl
+./examples/workflow_demo.sh ./build/bin/sound_processor
 ```
 
-Or run the full demo script:
-
-```bash
-./examples/workflow_demo.sh
-```
+The first two commands resolve WAV paths from the current directory and write `mixed.wav` and `processed.wav` there.

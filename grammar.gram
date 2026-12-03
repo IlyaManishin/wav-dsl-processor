@@ -1,42 +1,22 @@
-# ini for intellisense
-# only as documentation, it's not for parser generator
-# only grammar that in use now
+# Grammar reference. The recursive-descent implementation lives in
+# src/libs/file_parser/parser_rules.cpp.
 
-#GENERAL
-file = statements?;
+file        = { NEWLINE | statement } ;
+statement   = simple, NEWLINE | conditional ;
+simple      = assignment | call | method ;
+assignment  = ident, "=", expression ;
+expression  = call | method | argument ;
+conditional = "if", call, ":", NEWLINE, block,
+              [ "else", ":", NEWLINE, block ] ;
+block       = INDENT, statement, { statement }, DEDENT ;
 
-#STATEMENTS
-stmt_block = INDENT, statements, DEDENT;
-statements = statement, {statement};
-statement = simple_statement | compound_statement;
-simple_statement = assign | func_run | method_run, NEWLINE;
-compound_statement = if_stmt;
-if_stmt = "if", func_call, ":", NEWLINE, stmt_block,
-          ("else", ":", NEWLINE, stmt_block)?;
-assign  = ident, "=", func_call;
-method_run = ident, ".", func_call;
-func_run = func_call;
-func_call = ident, "(", expr, ")";
+call        = ident, "(", [ argument, { ",", argument } ], ")" ;
+method      = ident, ".", call ;
+argument    = ident | number | string | "True" | "False" ;
+number      = digit, { digit }, [ ".", digit, { digit } ] ;
+ident       = letter, { letter | digit } ;
+letter      = "a".."z" | "A".."Z" | "_" ;
+digit       = "0".."9" ;
 
-args = {arg}
-arg = number | string | ident
-
-#BASE TYPES
-number  =  float | integer;
-float = integer, ".", integer;
-integer = digit, { digit };
-
-string = double_quoted | single_quoted | backtick_quoted ;
-double_quoted = '"', { character - '"' }, '"' ;
-single_quoted = "'", { character - "'" }, "'" ;
-backtick_quoted = "`", { character - "`" }, "`" ;
-
-ident   = letter, { letter | digit } ;
-letter  = "a".."z" | "A".."Z" | "_" ;
-digit   = "0".."9" ;
-
-NEWLINE = '\n'
-INDENT = "--->"
-DEDENT = "<---"
-
-char = ? #all user chars
+# The lexer handles matching single, double, and backtick quotes and emits
+# INDENT and DEDENT as indentation changes. Each block level is four spaces.
