@@ -26,6 +26,7 @@ extern "C"
 
     typedef struct TTokenizer
     {
+        char *data;
         const char *start;
         const char *cur;
         const char *curLine; // start of code or after \n

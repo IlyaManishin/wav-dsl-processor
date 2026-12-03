@@ -1,6 +1,6 @@
 #pragma once
 
-#include <stdexcept>
+#include <cstddef>
 #include <string>
 #include <unordered_map>
 #include <variant>
@@ -20,11 +20,15 @@ namespace cmd_parser
     class CommandParser
     {
     public:
-        void registerCommand(const std::string &name, int id);
-        Command *parse(int argc, char **argv) const;
+        void registerCommand(const std::string &name, int id, std::vector<std::size_t> numericArgs = {});
+        Command parse(int argc, char **argv) const;
 
     private:
-        std::unordered_map<std::string, int> commandMap;
-        static Arg parseArg(const std::string &token);
+        struct CommandSpec
+        {
+            int id;
+            std::vector<std::size_t> numericArgs;
+        };
+        std::unordered_map<std::string, CommandSpec> commandMap;
     };
 } // namespace cmd_parser

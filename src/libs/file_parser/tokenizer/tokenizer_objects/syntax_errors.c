@@ -1,15 +1,12 @@
 #include "../syntax_errors.h"
 
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 static void print_error_line(const char *errLine, const char *end)
 {
-    while (*errLine != '\n' &&
-           *errLine != '\0' &&
-           errLine < end)
+    while (errLine < end && *errLine != '\n' && *errLine != '\0')
     {
         printf("%c", *errLine++);
     }
@@ -40,23 +37,22 @@ void print_error_with_pos(const char *textMsg, TErrorFilePos pos)
 
 void format_error_with_pos(const char *textMsg, TErrorFilePos pos, char *outBuf, size_t bufSize)
 {
-    int n = snprintf(outBuf, bufSize, "%s:\nline %d: ", textMsg, pos.errLineIndex + 1);
+    if (bufSize == 0)
+        return;
+    int count = snprintf(outBuf, bufSize, "%s:\nline %d: ", textMsg, pos.errLineIndex + 1);
+    if (count < 0 || (size_t)count >= bufSize)
+        return;
 
+    size_t remaining = bufSize - (size_t)count - 1;
     size_t lineLen = (size_t)(pos.errLineEnd - pos.errLineStart);
-    if (lineLen > bufSize - n - 1)
-        lineLen = bufSize - n - 1;
-    memcpy(outBuf + n, pos.errLineStart, lineLen);
-    n += (int)lineLen;
-    outBuf[n++] = '\n';
-
-    int pointer_offset = (int)(pos.errStart - pos.errLineStart) + snprintf(NULL, 0, "%d line: ", pos.errLineIndex + 1);
-    if (pointer_offset > (int)(bufSize - n - 1))
-        pointer_offset = (int)(bufSize - n - 1);
-
-    memset(outBuf + n, ' ', pointer_offset);
-    n += pointer_offset;
-    outBuf[n++] = '^';
-    outBuf[n] = '\0';
+    int prefixLength = snprintf(NULL, 0, "line %d: ", pos.errLineIndex + 1);
+    size_t column = pos.errStart > pos.errLineStart ? (size_t)(pos.errStart - pos.errLineStart) : 0;
+    size_t caret = (size_t)prefixLength + column;
+    if (lineLen + caret + 2 <= remaining)
+        snprintf(outBuf + count, remaining + 1, "%.*s\n%*s^",
+                 (int)lineLen, pos.errLineStart, (int)caret, "");
+    else
+        snprintf(outBuf + count, remaining + 1, "%.*s", (int)remaining, pos.errLineStart);
 }
 
 TErrorFilePos get_error_file_pos(const char *errStart, const char *errLineStart, int errLineIndex, const char *bufferEnd)

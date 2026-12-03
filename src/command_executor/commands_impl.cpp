@@ -17,6 +17,7 @@ namespace executor
     {
         auto interval = inFile->GetInterval(inStart, inEnd);
         outFile->WriteInterval(interval, outStart);
+        outFile->Save();
     }
 
     void cmd_set_effect_impl(IWavFileSPtr wavFile,

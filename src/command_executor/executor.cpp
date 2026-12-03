@@ -2,69 +2,36 @@
 #include "cmd_parser/cmd_parser.hpp"
 #include "command_executor.hpp"
 
+#include <exception>
 #include <iostream>
-#include <unordered_map>
 
 namespace executor
 {
-    enum class COMMANDS
-    {
-        FROM_FILE,
-        HELP,
-        INFO,
-        CREATE,
-        MIX,
-        EFFECT,
-    };
-
-    using command_run_func = bool (*)(const std::vector<cmd_parser::Arg> &);
-
-    cmd_parser::CommandParser *init_cmd_parser()
-    {
-        cmd_parser::CommandParser *parser = new cmd_parser::CommandParser();
-        parser->registerCommand("config", (int)COMMANDS::FROM_FILE);
-        parser->registerCommand("help", (int)COMMANDS::HELP);
-        parser->registerCommand("info", (int)COMMANDS::INFO);
-        parser->registerCommand("create", (int)COMMANDS::CREATE);
-        parser->registerCommand("mix", (int)COMMANDS::MIX);
-        parser->registerCommand("effect", (int)COMMANDS::EFFECT);
-
-        return parser;
-    }
-
-    std::unordered_map<int, command_run_func> get_commands_map()
-    {
-        std::unordered_map<int, command_run_func> res;
-        res[(int)COMMANDS::FROM_FILE] = cmd_run_from_config_file;
-        res[(int)COMMANDS::HELP] = cmd_help;
-        res[(int)COMMANDS::INFO] = cmd_info;
-        res[(int)COMMANDS::CREATE] = cmd_create_wav;
-        res[(int)COMMANDS::MIX] = cmd_mix;
-        res[(int)COMMANDS::EFFECT] = cmd_sound_effect;
-
-        return res;
-    }
-
     bool run_from_cmd_args(int argc, char **argv)
     {
-        cmd_parser::CommandParser *parser = init_cmd_parser();
-        cmd_parser::Command *command;
+        using Handler = bool (*)(const cmd_parser::Args &);
+        const Handler handlers[] = {
+            cmd_run_from_config_file, cmd_help, cmd_info,
+            cmd_create_wav, cmd_mix, cmd_sound_effect
+        };
+        cmd_parser::CommandParser parser;
+        parser.registerCommand("config", 0);
+        parser.registerCommand("help", 1);
+        parser.registerCommand("--help", 1);
+        parser.registerCommand("-h", 1);
+        parser.registerCommand("info", 2);
+        parser.registerCommand("create", 3);
+        parser.registerCommand("mix", 4, {1, 3, 4});
+        parser.registerCommand("effect", 5, {2, 3});
         try
         {
-            command = parser->parse(argc, argv);
+            const auto command = parser.parse(argc, argv);
+            return handlers[command.commandId](command.args);
         }
-        catch (const std::runtime_error &e)
+        catch (const std::exception &error)
         {
-            std::cerr << e.what() << '\n';
-            delete parser;
-            return 0;
+            std::cerr << error.what() << '\n';
+            return false;
         }
-
-        auto commandsMap = get_commands_map();
-        auto command_func = commandsMap[command->commandId];
-        bool res = command_func(command->args);
-
-        delete parser;
-        return res;
     }
 } // namespace executor

@@ -94,10 +94,10 @@ namespace tree_executor
             effect = WavEffects::HACH_LADA;
         else if (eff == "raise_high")
             effect = WavEffects::RAISE_HIGH;
-        else if (eff == "distorsion")
+        else if (eff == "distorsion" || eff == "distortion")
             effect = WavEffects::DISTORTION;
         else
-            throw RunTimeExc("Invalid effect name" + eff);
+            throw RunTimeExc("Invalid effect name: " + eff);
 
         try
         {

@@ -3,7 +3,6 @@
 #include "../tokenizer_api.h"
 #include "token_buffer.h"
 
-#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,7 +26,7 @@ static void set_invalid_token_error(TTokenizer *tokenizer, const char *errStart,
     set_pos_tokenizer_error(tokenizer, errStart, textMsg, INVALID_TOKEN);
 }
 
-static void set_base_tokenizer_error(TTokenizer *tokenizer, char *textMsg, TokErrorTypes type)
+static void set_base_tokenizer_error(TTokenizer *tokenizer, const char *textMsg, TokErrorTypes type)
 {
     tokenizer->tokError.textMsg = textMsg;
     tokenizer->tokError.withPos = false;
@@ -38,7 +37,7 @@ static void set_base_tokenizer_error(TTokenizer *tokenizer, char *textMsg, TokEr
 
 void set_memory_error(TTokenizer *tokenizer)
 {
-    set_base_tokenizer_error(tokenizer, "Memory limit exceded", MEMORY_ERROR);
+    set_base_tokenizer_error(tokenizer, "Tokenizer memory limit exceeded", MEMORY_ERROR);
 }
 
 static int tgetc(TTokenizer *tokenizer, char *dest)
@@ -55,91 +54,25 @@ static int tgetc(TTokenizer *tokenizer, char *dest)
         tokenizer->lineno++;
         tokenizer->curLine = tokenizer->cur;
     }
-    if (*dest == '\0')
-    {
-        return EOF;
-    }
     return 0;
-}
-
-static const char *_get_line_before(TTokenizer *tokenizer)
-{
-    assert(tokenizer->lineno != 0);
-
-    const char *cur = tokenizer->cur - 1;
-    while (cur >= tokenizer->start)
-    {
-        if (*cur == '\n')
-            return cur + 1;
-        cur--;
-    }
-    return tokenizer->start;
 }
 
 static void tbackc(TTokenizer *tokenizer, char ch)
 {
-    tokenizer->cur--;
-    if (tokenizer->cur == tokenizer->curLine - 1)
+    --tokenizer->cur;
+    if (ch == '\n')
     {
-        tokenizer->curLine = _get_line_before(tokenizer);
-        tokenizer->lineno--;
-    }
-    assert(tokenizer->cur >= tokenizer->start);
-    assert(*tokenizer->cur == ch);
-}
-
-static void tgets(TTokenizer *tokenizer, const char *s)
-{
-    char ch;
-    while (*s != '\0')
-    {
-        int r = tgetc(tokenizer, &ch);
-        assert(r != EOF && ch == *s);
-        s++;
+        const char *line = tokenizer->cur;
+        while (line > tokenizer->data && line[-1] != '\n')
+            --line;
+        tokenizer->curLine = line;
+        --tokenizer->lineno;
     }
 }
 
-static bool lookahead(TTokenizer *tokenizer, const char *check)
+static bool is_tokenizer_EOF(const TTokenizer *tokenizer)
 {
-    bool result = true;
-
-    const char *cur = check;
-    char tok_ch;
-    while (*cur != '\0')
-    {
-        int r = tgetc(tokenizer, &tok_ch);
-        if (r == EOF || tok_ch != *cur)
-        {
-            result = false;
-            if (r != EOF)
-                tbackc(tokenizer, tok_ch);
-            break;
-        }
-        cur++;
-    }
-    tgetc(tokenizer, &tok_ch);
-    if (is_ident_or_kw_start_symbol(tok_ch) || is_digit(tok_ch))
-        result = false;
-    if (tok_ch != EOF)
-        tbackc(tokenizer, tok_ch);
-
-    cur--;
-    while (cur >= check)
-    {
-        tbackc(tokenizer, *cur);
-        cur--;
-    }
-    return result;
-}
-
-static bool is_tokenizer_EOF(TTokenizer *tokenizer)
-{
-    char ch;
-    int r = tgetc(tokenizer, &ch);
-    if (r == EOF)
-        return true;
-    tbackc(tokenizer, ch);
-    return ch == '\0' ? true : false;
+    return tokenizer->cur == tokenizer->end;
 }
 
 static TToken make_EOF_token(TTokenizer *tokenizer)
@@ -198,15 +131,20 @@ static int read_new_line_indent(TTokenizer *tokenizer)
     return whiteSpaceCount;
 }
 
-static bool try_to_tgets(TTokenizer *tokenizer, const char *s)
+static bool try_to_tgets(TTokenizer *tokenizer, const char *suffix)
 {
-    if (lookahead(tokenizer, s))
-    {
-        tgets(tokenizer, s);
-        return true;
-    }
-    return false;
+    size_t length = strlen(suffix);
+    if ((size_t)(tokenizer->end - tokenizer->cur) < length ||
+        memcmp(tokenizer->cur, suffix, length) != 0)
+        return false;
+    const char *end = tokenizer->cur + length;
+    if (end < tokenizer->end && (is_ident_or_kw_start_symbol(*end) || is_digit(*end)))
+        return false;
+
+    tokenizer->cur = end;
+    return true;
 }
+
 static TToken read_keyword_token(TTokenizer *tokenizer)
 {
     char first;
@@ -499,7 +437,7 @@ static TToken read_string_token(TTokenizer *tokenizer)
             tbackc(tokenizer, ch);
             goto unclosed_string_error;
         }
-        if (ch == leftEdge && !isEscaped) // right edge == left edge but not \"
+        if (ch == leftEdge && !isEscaped)
         {
             tbackc(tokenizer, ch);
             TToken stringToken = make_token(tokenizer, STRING);
@@ -516,7 +454,7 @@ static TToken read_string_token(TTokenizer *tokenizer)
         }
     }
 unclosed_string_error:
-    set_invalid_token_error(tokenizer, tokenizer->cur - 1, "Unclosed string given");
+    set_invalid_token_error(tokenizer, tokenizer->start - 1, "Unclosed string");
     TToken result = make_error_token(tokenizer);
     return result;
 }
@@ -579,7 +517,7 @@ restart:
             tbackc(tokenizer, ch);
             if (newIndendWhitespaces % WHITESPACE_IN_TAB != 0)
             {
-                set_invalid_token_error(tokenizer, tokenizer->cur, "Invalid line indend");
+                set_invalid_token_error(tokenizer, tokenizer->cur, "Indentation must use multiples of four spaces");
                 return make_error_token(tokenizer);
             }
             tokenizer->newIndent = newIndendWhitespaces / WHITESPACE_IN_TAB;

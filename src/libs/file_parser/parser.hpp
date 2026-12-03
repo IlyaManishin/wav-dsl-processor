@@ -17,7 +17,6 @@ namespace file_parser
     {
     public:
         AstParser(std::string filePath);
-        ~AstParser();
 
         FileUPtr ParseFileTree();
 
@@ -36,13 +35,18 @@ namespace file_parser
         bool isErrMark = false;
         SyntaxError errMark;
 
-        FILE *file = nullptr;
+        struct CloseFile
+        {
+            void operator()(std::FILE *stream) const { std::fclose(stream); }
+        };
+        std::unique_ptr<std::FILE, CloseFile> file;
 
         std::string filePath;
 
-        TTokenizer *tokenizer = nullptr;
-        int startTokPos;
-        TToken curTok;
+        std::unique_ptr<TTokenizer, decltype(&delete_tokenizer)> tokenizer{nullptr, &delete_tokenizer};
+        int startTokPos = 0;
+        unsigned blockDepth = 0;
+        TToken curTok{};
 
         FileUPtr parseFileRule();
 
@@ -70,8 +74,8 @@ namespace file_parser
 
         void throwUnexpectedTokenExc(TToken errTok);
 
-        int savePos() { return get_tokenizer_pos(tokenizer); };
-        void rewind(int pos) { set_tokenizer_pos(tokenizer, pos); };
+        int savePos() { return get_tokenizer_pos(tokenizer.get()); };
+        void rewind(int pos) { set_tokenizer_pos(tokenizer.get(), pos); };
         bool checkTokType(TokenTypes type) { return this->curTok.type == type; };
 
         void nextToken();
@@ -81,6 +85,6 @@ namespace file_parser
         void markError(const std::string &ruleName, TToken errToken);
 
         bool isEOF() { return acceptTok(EOF_TOKEN); };
-        bool isErr() { return is_tokenizer_error(this->tokenizer); };
+        bool isErr() { return is_tokenizer_error(tokenizer.get()); };
     };
 } // namespace file_parser

@@ -2,6 +2,7 @@
 
 #include "tokenizer/tokenizer_api.h"
 
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -54,10 +55,8 @@ namespace file_parser
     private:
         static std::string buildMessage(TTokenizerError error)
         {
-            char *errMsg = tokenizer_error_to_str(error);
-            std::string msg(errMsg);
-            free(errMsg);
-            return msg;
+            const std::unique_ptr<char, decltype(&std::free)> message(tokenizer_error_to_str(error), &std::free);
+            return message ? std::string(message.get()) : "Cannot format tokenizer error";
         }
     };
 

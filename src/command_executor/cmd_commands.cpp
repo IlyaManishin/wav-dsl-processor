@@ -3,7 +3,6 @@
 #include "cmd_parser/cmd_parser.hpp"
 #include "command_executor.hpp"
 #include "wav_dsl/file_executor.hpp"
-#include "file_parser/parser.hpp"
 #include "wav/wav.hpp"
 
 #include <iostream>
@@ -16,7 +15,7 @@ using namespace cmd_parser;
 namespace executor
 {
     template <typename T>
-    static bool get_arg(const Args &args, size_t i, T &out) noexcept
+    static bool get_arg(const Args &args, size_t i, T &out)
     {
         if (i >= args.size())
             return false;
@@ -31,7 +30,7 @@ namespace executor
         return false;
     }
 
-    static IWavFileSPtr try_read_wav(const WavReader &reader, const std::string &path) noexcept
+    static IWavFileSPtr try_read_wav(const WavReader &reader, const std::string &path)
     {
         try
         {
@@ -45,26 +44,34 @@ namespace executor
         }
     }
 
-    bool cmd_run_from_config_file(const Args &args) noexcept
+    bool cmd_run_from_config_file(const Args &args)
     {
         std::string configPath, loggingPath;
         std::ostream *out = &std::cout;
         std::ofstream logger;
 
-        if (!get_arg(args, 0, configPath))
+        if (args.empty() || args.size() > 2 || !get_arg(args, 0, configPath))
         {
-            std::cerr << "Usage: file <config_file> <log file>?";
+            std::cerr << "Usage: config <script.dsl> [log-file]\n";
             return false;
         }
         if (get_arg(args, 1, loggingPath))
         {
             logger.open(loggingPath);
+            if (!logger)
+            {
+                std::cerr << "Cannot open log file: " << loggingPath << '\n';
+                return false;
+            }
             out = &logger;
         }
 
         try
         {
             file_executor::FileExecutor::run_from_config_file(configPath, *out);
+            out->flush();
+            if (!*out)
+                throw std::runtime_error("Cannot write script output");
             return true;
         }
         catch (const std::exception &exc)
@@ -74,25 +81,25 @@ namespace executor
         }
     }
 
-    bool cmd_help(const Args &) noexcept
+    bool cmd_help(const Args &)
     {
-        std::cout << "Commands:\n";
-        std::cout << "  config        run from config file\n";
-        std::cout << "  help          show list of commands\n";
-        std::cout << "  create        create new wav file\n";
-        std::cout << "  mix           mix intervals from two files\n";
-        std::cout << "  effect        apply sound effect to wav file\n";
-        std::cout << "  info          show wav header info\n";
-
+        std::cout << "Usage: sound_processor <command> [arguments]\n"
+                     "  help | --help | -h\n"
+                     "  config <script.dsl> [log-file]\n"
+                     "  info <file.wav>\n"
+                     "  create <file.wav>\n"
+                     "  mix <output.wav> <position> <input.wav> <start> <end>\n"
+                     "  effect <name> <file.wav> [<start> <end>]\n"
+                     "All numeric audio positions are in seconds.\n";
         return true;
     }
 
-    bool cmd_create_wav(const cmd_parser::Args &args) noexcept
+    bool cmd_create_wav(const cmd_parser::Args &args)
     {
         const std::string usage = "Usage: create <wavfile>\n";
 
         std::string path;
-        if (!get_arg(args, 0, path))
+        if (args.size() != 1 || !get_arg(args, 0, path))
         {
             std::cerr << usage;
             return false;
@@ -112,12 +119,12 @@ namespace executor
         }
     }
 
-    bool cmd_mix(const Args &args) noexcept
+    bool cmd_mix(const Args &args)
     {
         std::string outputPath, inputFile;
         float outStart = 0, inStart = 0, inEnd = 0;
 
-        if (!get_arg(args, 0, outputPath) ||
+        if (args.size() != 5 || !get_arg(args, 0, outputPath) ||
             !get_arg(args, 1, outStart) ||
             !get_arg(args, 2, inputFile) ||
             !get_arg(args, 3, inStart) ||
@@ -152,9 +159,9 @@ namespace executor
         }
     }
 
-    bool cmd_sound_effect(const cmd_parser::Args &args) noexcept
+    bool cmd_sound_effect(const cmd_parser::Args &args)
     {
-        std::string usage = "Usage: effect <effect_name> <wavfile> [start] [end]\n";
+        std::string usage = "Usage: effect <effect_name> <wavfile> [<start> <end>]\n";
         usage += "Available effects:\n";
         usage += "  normal        no effect\n";
         usage += "  bass          boost low frequencies\n";
@@ -208,7 +215,7 @@ namespace executor
         }
     }
 
-    bool cmd_info(const Args &args) noexcept
+    bool cmd_info(const Args &args)
     {
         std::string wavPath;
         if (!get_arg(args, 0, wavPath))

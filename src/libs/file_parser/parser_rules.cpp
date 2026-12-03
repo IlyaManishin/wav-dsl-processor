@@ -114,6 +114,16 @@ namespace file_parser
 
     StatementsUPtr AstParser::parseBlock()
     {
+        if (blockDepth >= 256)
+            throw ParserException("Too many nested conditional blocks");
+        struct DepthGuard
+        {
+            unsigned &depth;
+            ~DepthGuard() { --depth; }
+        };
+        ++blockDepth;
+        const DepthGuard depthGuard{blockDepth};
+
         int pos = savePos();
         TToken startTok = peekNextToken();
 
@@ -185,8 +195,7 @@ namespace file_parser
             (expr = parseExpression()) &&
             acceptTok(NEWLINE))
         {
-            return file_parser::AssignUPtr(
-                new file_parser::Assign(*ident, std::move(expr)));
+            return std::make_unique<Assign>(*ident, std::move(expr));
         }
 
         rewind(pos);

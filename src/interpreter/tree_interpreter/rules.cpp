@@ -38,7 +38,7 @@ namespace tree_executor
     {
         ExObjUPtr right = executeExpression(*assign.right);
         if (right == nullptr)
-            RunTimeExc("No return value for expression");
+            throw RunTimeExc("Expression did not return a value");
 
         this->addVar(assign.ident, std::move(right));
     }

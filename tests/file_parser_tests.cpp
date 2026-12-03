@@ -305,7 +305,7 @@ TEST(ParserErrorTest, ElseWrongIndent)
     catch (const std::exception &exc)
     {
         std::string msg = exc.what();
-        EXPECT_NE(msg.find("indend"), std::string::npos);
+        EXPECT_NE(msg.find("Indentation"), std::string::npos);
         EXPECT_NE(msg.find("line 3"), std::string::npos);
     }
     catch (...)

@@ -11,27 +11,16 @@ namespace file_parser
     AstParser::AstParser(std::string filePath)
         : filePath(std::move(filePath))
     {
-        this->file = fopen(this->filePath.c_str(), "r");
-        if (!this->file)
-            return;
-
-        this->tokenizer = tokenizer_from_file_data(file);
-        this->startTokPos = this->savePos();
-    }
-
-    AstParser::~AstParser()
-    {
-        if (this->tokenizer)
-            delete_tokenizer(this->tokenizer);
-        if (this->file)
-            fclose(this->file);
+        file.reset(std::fopen(this->filePath.c_str(), "rb"));
+        if (file)
+            tokenizer.reset(tokenizer_from_file_data(file.get()));
     }
 
     FileUPtr AstParser::ParseFileTree()
     {
-        if (this->file == NULL)
+        if (!file)
             throw InvalidFileExc(this->filePath, "Can't open file to parse");
-        if (this->isErr())
+        if (!tokenizer || isErr())
             throw InvalidFileExc(this->filePath, "Invalid file to parse");
 
         return this->parseFileRule();
@@ -39,10 +28,10 @@ namespace file_parser
 
     void AstParser::nextToken()
     {
-        this->curTok = token_soft_read(this->tokenizer);
-        if (is_tokenizer_error(this->tokenizer))
+        this->curTok = token_soft_read(tokenizer.get());
+        if (is_tokenizer_error(tokenizer.get()))
         {
-            TTokenizerError error = get_tokenizer_error(this->tokenizer);
+            TTokenizerError error = get_tokenizer_error(tokenizer.get());
             throw TokenizerExc(error);
         }
     }

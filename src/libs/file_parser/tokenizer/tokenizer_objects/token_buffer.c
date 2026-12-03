@@ -12,7 +12,7 @@ typedef struct TTokenBuffer
     int capacity;
 } TTokenBuffer;
 
-TTokenBuffer *get_token_buf()
+TTokenBuffer *get_token_buf(void)
 {
     TTokenBuffer *buf = (TTokenBuffer *)malloc(sizeof(TTokenBuffer));
     if (buf == NULL)

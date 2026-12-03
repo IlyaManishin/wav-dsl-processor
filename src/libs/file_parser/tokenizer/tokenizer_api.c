@@ -13,36 +13,29 @@ typedef struct TFileData
 
 static TFileData read_file_data(FILE *file)
 {
-    TFileData result;
-    if (file == NULL)
-    {
-        goto error;
-    }
+    TFileData result = {NULL, 0};
+    if (file == NULL || fseek(file, 0, SEEK_END) != 0)
+        return result;
 
-    fseek(file, 0, SEEK_END);
-    long dataSize = ftell(file);
-    fseek(file, 0, SEEK_SET);
-    if (dataSize <= 0)
-        goto error;
-
-    char *data = (char *)malloc(dataSize + 1);
+    long length = ftell(file);
+    if (length < 0 || fseek(file, 0, SEEK_SET) != 0)
+        return result;
+    size_t size = (size_t)length;
+    char *data = malloc(size + 1);
     if (data == NULL)
+        return result;
+    if (fread(data, 1, size, file) != size || memchr(data, '\0', size) != NULL)
     {
-        goto error;
+        free(data);
+        return result;
     }
-    fread(data, 1, dataSize, file);
-    fseek(file, 0, SEEK_SET);
-
+    data[size] = '\0';
     result.str = data;
-    result.dataSize = dataSize;
-    return result;
-error:
-    result.str = NULL;
-    result.dataSize = 0;
+    result.dataSize = size;
     return result;
 }
 
-size_t nsu_strnlen(const char *s, size_t maxlen)
+static size_t bounded_string_length(const char *s, size_t maxlen)
 {
     size_t i = 0;
     while (i < maxlen && s[i] != '\0')
@@ -52,20 +45,26 @@ size_t nsu_strnlen(const char *s, size_t maxlen)
 
 TTokenizer *tokenizer_from_file_data(FILE *file)
 {
-    assert(file != NULL);
     TFileData fileData = read_file_data(file);
+    if (fileData.str == NULL)
+        return NULL;
 
     TTokenBuffer *tokBuffer = get_token_buf();
     if (tokBuffer == NULL)
+    {
+        free(fileData.str);
         return NULL;
+    }
 
     TTokenizer *tokenizer = (TTokenizer *)malloc(sizeof(TTokenizer));
     if (tokenizer == NULL)
     {
         delete_token_buf(tokBuffer);
+        free(fileData.str);
         return NULL;
     }
 
+    tokenizer->data = fileData.str;
     tokenizer->start = fileData.str;
     tokenizer->cur = fileData.str;
     tokenizer->curLine = fileData.str;
@@ -87,7 +86,10 @@ TTokenizer *tokenizer_from_file_data(FILE *file)
 
 void delete_tokenizer(TTokenizer *tokenizer)
 {
-    free(tokenizer->tokensBuf);
+    if (tokenizer == NULL)
+        return;
+    delete_token_buf(tokenizer->tokensBuf);
+    free(tokenizer->data);
     free(tokenizer);
 }
 
@@ -111,12 +113,14 @@ char *tokenizer_error_to_str(TTokenizerError error)
     if (!error.withPos)
     {
         char *buffer = (char *)malloc((strlen(error.textMsg) + 1) * sizeof(char));
-        strcpy(buffer, error.textMsg);
+        if (buffer != NULL)
+            strcpy(buffer, error.textMsg);
         return buffer;
     }
 
     char *buffer = (char *)malloc(TOK_ERROR_BUF_SIZE * sizeof(char));
-    format_error_with_pos(error.textMsg, error.pos, buffer, TOK_ERROR_BUF_SIZE);
+    if (buffer != NULL)
+        format_error_with_pos(error.textMsg, error.pos, buffer, TOK_ERROR_BUF_SIZE);
     return buffer;
 }
 
@@ -133,7 +137,7 @@ size_t token_strlen(TToken token)
 bool check_token_str(TToken token, const char *str)
 {
     size_t tokenLength = token_strlen(token);
-    size_t strLength = nsu_strnlen(str, tokenLength + 1);
+    size_t strLength = bounded_string_length(str, tokenLength + 1);
     if (strLength != tokenLength)
         return false;
 
