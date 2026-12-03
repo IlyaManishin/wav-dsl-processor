@@ -36,7 +36,6 @@ add_library(sound_processor_core STATIC
     src/libs/wav/wav_file.cpp
     src/libs/wav/wav_reader.cpp
     src/libs/wav/internal/wav_utils.cpp
-    src/libs/wav/internal/sample_reader.cpp
     src/libs/wav/internal/sound_effects/effects.cpp
 )
 target_include_directories(sound_processor_core PUBLIC include PRIVATE src src/libs)

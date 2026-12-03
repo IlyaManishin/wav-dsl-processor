@@ -18,7 +18,7 @@ namespace wav_lib
     public:
         explicit WavException(const std::string &msg = "") : std::runtime_error(msg) {};
         explicit WavException(const std::string &msg, const std::string &path)
-            : std::runtime_error(get_msg_with_path(msg, path)) {};
+            : std::runtime_error(get_msg_with_path(path, msg)) {};
     };
 
     class OperationExc : public WavException

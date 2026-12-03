@@ -24,11 +24,11 @@ namespace wav_lib
         uint32_t chunkSize;
         uint16_t audioFormat;
         uint16_t numChannels;
-        uint32_t sampleRate; // Freq per second
+        uint32_t sampleRate;
         uint32_t byteRate;
-        uint16_t blockAlign;    // All channels block size
-        uint16_t bitsPerSample; // Per one channel
-        uint32_t subchunk2Size; // Full wav data size
+        uint16_t blockAlign;
+        uint16_t bitsPerSample;
+        uint32_t subchunk2Size;
     } TWavHeader;
 
     class IWavFile;
@@ -68,16 +68,15 @@ namespace wav_lib
     class WavReader
     {
     public:
-        WavReader(const std::string &wavDir = "") noexcept : wavDir(wavDir) {};
+        WavReader(const std::string &wavDir = "") : wavDir(wavDir) {};
         IWavFileSPtr OpenWav(const std::string &path) const;
         IWavFileSPtr CreateWav(const std::string &destPath,
                                int numChannels = 2,
                                uint32_t sampleRate = 44100,
                                uint32_t bitsPerSample = 16) const;
-        bool IsExistsWav(const std::string &path) const noexcept;
+        bool IsExistsWav(const std::string &path) const;
 
     private:
         std::string wavDir;
-        bool isWavFile(const std::string &path) const noexcept;
     };
 } // namespace wav_lib

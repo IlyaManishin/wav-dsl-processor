@@ -1,8 +1,8 @@
-#include "../types.hpp"
+#include "effects.hpp"
 
 #include <algorithm>
 #include <cstdint>
-#include <random>
+#include <cmath>
 #include <vector>
 
 namespace wav_lib
@@ -48,14 +48,14 @@ namespace wav_lib
         }
     }
 
-    void bass_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
+    static void bass_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
     {
         double alpha = 0.2;
         double gain = 1.5;
         bass_effect_impl(buffer, channels, bytesPerSample, alpha, gain);
     }
 
-    void hach_lada_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
+    static void hach_lada_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
     {
         double alpha = 0.05;
         double gain = 2.5;
@@ -63,7 +63,7 @@ namespace wav_lib
         bass_effect_impl(buffer, channels, bytesPerSample, alpha, gain);
     }
 
-    void high_boost_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
+    static void high_boost_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
     {
         size_t samplesCount = buffer.size() / (bytesPerSample * channels);
         double gain = 1.8;
@@ -100,7 +100,7 @@ namespace wav_lib
         }
     }
 
-    void distortion_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
+    static void distortion_effect(ByteVector &buffer, uint32_t channels, uint32_t bytesPerSample)
     {
         size_t samplesCount = buffer.size() / (bytesPerSample * channels);
         size_t offset = 0;
@@ -141,4 +141,51 @@ namespace wav_lib
         }
     }
 
+
+    void apply_effect(ByteVector &buffer, WavEffects effect, uint32_t channels,
+                      uint32_t bytesPerSample, float volume)
+    {
+        if (effect == WavEffects::NORMAL && volume == 1)
+            return;
+
+        // The filters work on signed PCM, while 8-bit WAV samples are unsigned.
+        if (bytesPerSample == 1)
+            for (auto &sample : buffer)
+                sample = static_cast<char>(static_cast<unsigned char>(sample) ^ 0x80);
+        switch (effect)
+        {
+        case WavEffects::NORMAL:
+            break;
+        case WavEffects::BASS:
+            bass_effect(buffer, channels, bytesPerSample);
+            break;
+        case WavEffects::HACH_LADA:
+            hach_lada_effect(buffer, channels, bytesPerSample);
+            break;
+        case WavEffects::RAISE_HIGH:
+            high_boost_effect(buffer, channels, bytesPerSample);
+            break;
+        case WavEffects::DISTORTION:
+            distortion_effect(buffer, channels, bytesPerSample);
+            break;
+        }
+        if (volume != 1)
+        {
+            const int64_t limit = int64_t(1) << (bytesPerSample * 8 - 1);
+            for (size_t sample = 0; sample < buffer.size(); sample += bytesPerSample)
+            {
+                int64_t value = 0;
+                for (uint32_t byte = 0; byte < bytesPerSample; ++byte)
+                    value |= int64_t(static_cast<unsigned char>(buffer[sample + byte])) << (8 * byte);
+                if (value >= limit)
+                    value -= 2 * limit;
+                value = static_cast<int64_t>(std::clamp(double(value) * volume, double(-limit), double(limit - 1)));
+                for (uint32_t byte = 0; byte < bytesPerSample; ++byte)
+                    buffer[sample + byte] = static_cast<char>((value >> (8 * byte)) & 0xFF);
+            }
+        }
+        if (bytesPerSample == 1)
+            for (auto &sample : buffer)
+                sample = static_cast<char>(static_cast<unsigned char>(sample) ^ 0x80);
+    }
 } // namespace wav_lib

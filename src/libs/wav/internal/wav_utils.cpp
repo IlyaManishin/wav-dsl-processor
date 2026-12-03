@@ -3,208 +3,90 @@
 #include "types.hpp"
 #include "wav/exceptions.hpp"
 
-#include <cinttypes>
-#include <fstream>
-#include <iostream>
+#include <algorithm>
 
 namespace wav_lib
 {
-    uint16_t read_uint16(std::fstream &f)
+    namespace
     {
-        uint16_t value;
-        if (!f.read((char *)&value, sizeof(value)))
-            throw WavException("", "Unexpected EOF while reading wav field");
-        return value;
-    }
-
-    uint32_t read_uint32(std::fstream &f)
-    {
-        uint32_t value;
-        if (!f.read((char *)&value, sizeof(value)))
-            throw WavException("", "Unexpected EOF while reading wav field");
-        return value;
-    }
-
-    void write_uint16(std::fstream &f, uint16_t num)
-    {
-        f.write((const char *)(&num), sizeof(num));
-    }
-
-    void write_uint32(std::fstream &f, uint32_t num)
-    {
-        f.write((const char *)(&num), sizeof(num));
-    }
-
-    uint32_t get_uint_file_size(std::fstream &f)
-    {
-        std::streampos cur = f.tellg();
-        f.seekg(0, std::ios::end);
-        std::streamsize size = f.tellg();
-        f.seekg(cur);
-
-        f.clear();
-        return (uint32_t)size;
-    }
-
-    uint32_t sec_to_byte_pos(float posSec, uint32_t byteRate, uint32_t blockAlign)
-    {
-        size_t rawPos = byteRate * posSec;
-        if (rawPos >= config::MAX_WAV_DATA_SIZE)
+        template<typename UInt>
+        UInt read_le(std::fstream &file)
         {
-            return config::MAX_WAV_DATA_SIZE;
+            unsigned char bytes[sizeof(UInt)];
+            if (!file.read(reinterpret_cast<char *>(bytes), sizeof(bytes)))
+                throw WavException("Unexpected end of WAV header");
+            UInt value = 0;
+            for (size_t i = 0; i < sizeof(bytes); ++i)
+                value |= static_cast<UInt>(bytes[i]) << (8 * i);
+            return value;
         }
-        uint32_t bytePos = rawPos - (rawPos % blockAlign);
-        return bytePos;
-    }
 
-    bool set_write_pos(std::fstream &file, std::streampos pos)
-    {
-        if (!file.is_open())
-            return false;
-
-        file.clear();
-        file.seekp(pos);
-        return !file.fail();
-    }
-
-    bool set_write_pos_off(std::fstream &file, std::streampos dataStart, uint32_t byteOffset)
-    {
-        if (!file.is_open())
-            return false;
-
-        file.clear();
-        file.seekp(dataStart + std::streamoff(byteOffset));
-        return !file.fail();
-    }
-
-    bool set_read_pos(std::fstream &file, std::streampos pos)
-    {
-        if (!file.is_open())
-            return false;
-
-        file.clear();
-        file.seekg(pos);
-        return !file.fail();
-    }
-
-    bool set_read_pos_off(std::fstream &file, std::streampos dataStart, uint32_t byteOffset)
-    {
-        if (!file.is_open())
-            return false;
-
-        file.clear();
-        file.seekg(dataStart + std::streamoff(byteOffset));
-        return !file.fail();
-    }
-
-    ByteVector *read_file_big_vector(std::fstream &file, uint32_t dataLength, std::streampos startPos)
-    {
-        set_read_pos(file, startPos);
-
-        ByteVector *intervalData = new ByteVector(dataLength);
-        file.read((char *)intervalData->data(), dataLength);
-        if (file.gcount() < static_cast<std::streamsize>(dataLength))
+        template<typename UInt>
+        void write_le(std::fstream &file, UInt value)
         {
-            delete intervalData;
-            return nullptr;
+            unsigned char bytes[sizeof(UInt)];
+            for (size_t i = 0; i < sizeof(bytes); ++i)
+                bytes[i] = static_cast<unsigned char>(value >> (8 * i));
+            file.write(reinterpret_cast<const char *>(bytes), sizeof(bytes));
         }
-        return intervalData;
     }
 
-    bool read_file_chunk(std::fstream &file, uint32_t chunkSize, std::streampos startPos,
-                              ByteVector *dest)
+    uint16_t read_uint16(std::fstream &file) { return read_le<uint16_t>(file); }
+    uint32_t read_uint32(std::fstream &file) { return read_le<uint32_t>(file); }
+    void write_uint16(std::fstream &file, uint16_t value) { write_le(file, value); }
+    void write_uint32(std::fstream &file, uint32_t value) { write_le(file, value); }
+
+    bool read_file_chunk(std::fstream &file, std::streamoff start, char *data, size_t size)
     {
-        set_read_pos(file, startPos);
-        file.read((char *)dest->data(), chunkSize);
-
-        bool isValid = (file.gcount() == static_cast<std::streamsize>(chunkSize));
-        return isValid;
+        file.seekg(start);
+        return static_cast<bool>(file.read(data, static_cast<std::streamsize>(size)));
     }
 
-    bool insert_empty_space(std::fstream &file, std::streampos startPos, uint32_t size)
+    bool write_file_chunk(std::fstream &file, std::streamoff start, const char *data, size_t size)
+    {
+        file.seekp(start);
+        return static_cast<bool>(file.write(data, static_cast<std::streamsize>(size)));
+    }
+
+    bool move_file_range(std::fstream &file, std::streamoff source, std::streamoff dest, uint64_t size)
+    {
+        if (size == 0)
+            return true;
+        ByteVector buffer(std::min<uint64_t>(config::FILE_BUFFER_SIZE, size));
+        // Both callers move data to the right, so copy from the end to handle overlap.
+        while (size != 0)
+        {
+            size_t chunk = std::min<uint64_t>(size, buffer.size());
+            size -= chunk;
+            if (!read_file_chunk(file, source + std::streamoff(size), buffer.data(), chunk) ||
+                !write_file_chunk(file, dest + std::streamoff(size), buffer.data(), chunk))
+                return false;
+        }
+        return true;
+    }
+
+    bool fill_file_range(std::fstream &file, std::streamoff start, uint64_t size, char value)
+    {
+        if (size == 0)
+            return true;
+        const ByteVector buffer(std::min<uint64_t>(config::FILE_BUFFER_SIZE, size), value);
+        file.seekp(start);
+        while (size != 0)
+        {
+            size_t chunk = std::min<uint64_t>(size, buffer.size());
+            if (!file.write(buffer.data(), static_cast<std::streamsize>(chunk)))
+                return false;
+            size -= chunk;
+        }
+        return true;
+    }
+
+    bool insert_empty_space(std::fstream &file, std::streamoff start, uint32_t size)
     {
         file.seekg(0, std::ios::end);
-        std::streampos fileEnd = file.tellg();
-        if (startPos > fileEnd)
-            return false;
-
-        ByteVector buffer(config::FILE_BUFFER_SIZE, 0);
-
-        std::streampos readPos = fileEnd;
-        std::streampos writePos = fileEnd + static_cast<std::streampos>(size);
-
-        while (readPos > startPos)
-        {
-            size_t chunk = static_cast<size_t>(std::min<std::streampos>(readPos - startPos, config::FILE_BUFFER_SIZE));
-            readPos -= chunk;
-            writePos -= chunk;
-
-            file.seekg(readPos);
-            file.read((char *)buffer.data(), chunk);
-
-            file.seekp(writePos);
-            file.write((char *)buffer.data(), chunk);
-        }
-
-        file.seekp(startPos);
-        ByteVector emptyBlock(size, 0);
-        file.write((char *)emptyBlock.data(), size);
-
-        file.flush();
-        return true;
+        std::streamoff end = file.tellg();
+        return start >= 0 && start <= end &&
+               move_file_range(file, start, start + size, end - start) &&
+               fill_file_range(file, start, size, '\0');
     }
-
-    bool extend_file_with_zeros(std::fstream &file, uint32_t size)
-    {
-        if (!file.is_open())
-            return false;
-
-        file.seekp(0, std::ios::end);
-        ByteVector buffer(config::FILE_BUFFER_SIZE, 0);
-        uint32_t remaining = size;
-
-        while (remaining > 0)
-        {
-            size_t chunk = std::min<size_t>(remaining, config::FILE_BUFFER_SIZE);
-            file.write((char *)buffer.data(), chunk);
-            remaining -= chunk;
-        }
-
-        file.flush();
-        return true;
-    }
-
-    bool write_big_vector_to_file(std::fstream &file, std::streampos pos, ByteVector *data, size_t size)
-    {
-        if (!file.is_open())
-            return false;
-
-        file.seekp(pos);
-        size_t written = 0;
-        size_t bufferSize = config::FILE_BUFFER_SIZE;
-
-        while (written < size)
-        {
-            size_t chunk = std::min(size - written, bufferSize);
-            file.write((char *)(data->data() + written), chunk);
-            if (!file)
-                return false;
-            written += chunk;
-        }
-
-        file.flush();
-        return true;
-    }
-
-    bool write_vector_to_file(std::fstream &file, std::streampos pos,
-                              const ByteVector *data, size_t dataLength)
-    {
-        if (!set_write_pos(file, pos))
-            return false;
-
-        file.write((char *)(data->data()), dataLength);
-        file.flush();
-        return !file.bad();
-    }
-
 } // namespace wav_lib

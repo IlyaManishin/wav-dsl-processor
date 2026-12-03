@@ -1,74 +1,35 @@
-#include "wav/wav.hpp"
+#pragma once
 
-#include <cstdint>
-#include <cstdlib>
-#include <iostream>
+#include "wav/wav.hpp"
 
 namespace wav_lib
 {
-    class ISampleReader;
-    struct TWavSoundParams;
-    struct SampleReaderConfig;
-
-    class WavInterval;
-    using WavIntervalSPtr = std::shared_ptr<WavInterval>;
-
-    class WavFile : public IWavFile
+    class WavFile : public IWavFile, public std::enable_shared_from_this<WavFile>
     {
     public:
         static IWavFileSPtr Open(const std::string &path);
-        static IWavFileSPtr Create(const std::string &path,
-                                  uint16_t channels,
-                                  uint32_t sampleRate,
-                                  uint16_t bitsPerSample);
+        static IWavFileSPtr Create(const std::string &path, uint16_t channels,
+                                  uint32_t sampleRate, uint16_t bitsPerSample);
 
-        void PrintInfo(std::ostream &out = std::cout) const noexcept override;
-        TWavHeader GetHeader() const override { return this->header; };
-        virtual double GetDurationSec() const;
-
+        void PrintInfo(std::ostream &out) const noexcept override;
+        TWavHeader GetHeader() const override { return header; }
+        double GetDurationSec() const override;
         void Save() override;
-
         IWavIntervalSPtr GetInterval(float startSec, float endSec) override;
-        void WriteInterval(IWavIntervalSPtr intervalI, float destSecPos, bool isInsert = false) override;
-
-        ~WavFile();
+        void WriteInterval(IWavIntervalSPtr interval, float destSec, bool insert) override;
+        ~WavFile() override;
 
     private:
-        WavFile(const std::string &wavPath, bool createNew);
+        WavFile(const std::string &path, bool create);
+        void readHeader();
+        void writeInitialHeader();
 
         std::string path;
         std::fstream file;
-
-        std::streampos dataStart;
-        std::streampos dataEnd;
-
-        bool isChanged;
-
-        TWavHeader header;
-
-        void extractFileData();
-        void saveHeader();
-        void initNewHeader(uint16_t channels, uint32_t sampleRate, uint16_t bitsPerSample);
-        void updateSubchunkSize();
-
-        bool cmpVolumeParams(WavFile *other);
-        bool operator==(WavFile &file) { return this->path == file.path; };
-
-    private:
-        bool allocIntervalSpace(WavIntervalSPtr interval, uint32_t intervalLength, std::streampos destPos);
-
-        void writeIntervalFast(WavIntervalSPtr interval, bool isInsert, std::streampos destPos);
-        void writeIntervalFromCurFast(WavIntervalSPtr interval, std::streampos destPos);
-        void writeIntervalFromOtherFast(WavIntervalSPtr interval, std::streampos destPos);
-
-        void writeIntervalSlow(WavIntervalSPtr interval, bool isInsert, std::streampos destPos);
-        uint32_t writeIntervalFromCurSlow(WavIntervalSPtr interval, std::streampos destPos, uint64_t maxSamples);
-        uint32_t writeIntervalFromOtherSlow(WavIntervalSPtr interval, std::streampos destPos, uint64_t maxSamples);
-        uint32_t writeIntervalWithReader(std::streampos destPos, ISampleReader &reader, uint32_t maxSamples);
-
-        void getSampleReaderConfig(WavIntervalSPtr interval,
-                                   SampleReaderConfig &config,
-                                   uint64_t maxSamples) const;
-        void getReaderSoundParams(TWavSoundParams &params) const;
+        TWavHeader header{};
+        std::streamoff dataStart = 0;
+        std::streamoff fileEnd = 0;
+        bool writable = true;
+        bool changed = false;
     };
 } // namespace wav_lib
