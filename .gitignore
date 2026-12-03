@@ -1,0 +1,25 @@
+# CMake and build output
+/build/
+/cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+Testing/
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+
+# Editors
+.vscode/
+.idea/
+.clangd/
+*.swp
+*~
+
+# Local audio inputs and test/demo output
+*.wav
+/examples/*.log
+/tests/test.bin
