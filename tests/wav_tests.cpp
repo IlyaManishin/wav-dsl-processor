@@ -1,193 +1,136 @@
-#include "test_paths.hpp"
-
-#include "command_executor/cmd_commands.hpp"
-#include "cmd_parser/cmd_parser.hpp"
-#include "wav/internal/config.hpp"
-#include "wav/internal/types.hpp"
+#include "test_files.hpp"
+#include "wav_fixture.hpp"
 #include "wav/internal/wav_utils.hpp"
-
 #include "wav/wav.hpp"
-#include "wav/wav_file.hpp"
 
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <limits>
 
 using namespace wav_lib;
 
-TEST(WavLibTest, BasicMixToCreatedFile)
+TEST(WavFileTest, OverwritesAndPadsWithSilentFrames)
 {
-    std::string inPath = WAV_LIB_MEDIA_DIR + "/Smoke.wav"; // background
-    std::string outPath = WAV_LIB_MEDIA_DIR + "/Alive.wav";
-    std::string destPath = WAV_LIB_TESTS_DIR + "/Mixed.wav"; // interval
-
-    if (std::filesystem::exists(destPath))
-        std::filesystem::remove(destPath);
-
-    WavReader reader;
-    IWavFileSPtr file = reader.OpenWav(inPath);
-    TWavHeader header = file->GetHeader();
-    IWavFileSPtr dest = reader.CreateWav(destPath, header.numChannels, header.sampleRate, header.bitsPerSample);
-
-    cmd_parser::Args args;
-    args.push_back(destPath);
-    args.push_back(0.0f);
-    args.push_back(inPath);
-    args.push_back(0.0f);
-    args.push_back(500.0f); // The requested interval can extend past the source.
-
-    bool ok = executor::cmd_mix(args);
-    EXPECT_TRUE(ok);
-
-    args.clear();
-    args.push_back(destPath);
-    args.push_back(0.0f);
-    args.push_back(outPath);
-    args.push_back(0.0f);
-
-    args.push_back(10.0f); // overflow
-
-    ok = executor::cmd_mix(args);
-    EXPECT_TRUE(ok);
-
-    args.clear();
-    args.push_back(destPath);
-    args.push_back(10.0f);
-    args.push_back(outPath);
-    args.push_back(100.0f);
-    args.push_back(110.0f); // overflow
-
-    ok = executor::cmd_mix(args);
-    EXPECT_TRUE(ok);
+    TestFiles files;
+    const auto srcPath = files.path("source.wav");
+    const auto dstPath = files.path("destination.wav");
+    wav_fixture::write(srcPath, {100, 200, 300, 400});
+    wav_fixture::write(dstPath, {7, 8});
+    const WavReader reader;
+    auto src = reader.OpenWav(srcPath);
+    auto dest = reader.OpenWav(dstPath);
+    dest->WriteInterval(src->GetInterval(0.25f, 0.75f), 1.0f);
+    dest->WriteInterval(src->GetInterval(0.0f, 0.25f), 0.25f);
+    dest->Save();
+    EXPECT_EQ(wav_fixture::read_samples(dstPath), (std::vector<int16_t>{7, 100, 0, 0, 200, 300}));
+    EXPECT_DOUBLE_EQ(reader.OpenWav(dstPath)->GetDurationSec(), 1.5);
 }
 
-TEST(WavLibTest, UltraBassTest)
+TEST(WavFileTest, InsertsAnOverlappingIntervalAndPreservesMetadata)
 {
-    auto src = wav_lib::WavFile::Open(WAV_LIB_MEDIA_DIR + "/Smoke.wav");
-
-    auto dst = wav_lib::WavFile::Create(
-        WAV_LIB_MEDIA_DIR + "UltraBass.wav",
-        src->GetHeader().numChannels,
-        src->GetHeader().sampleRate,
-        src->GetHeader().bitsPerSample);
-
-    auto interval = src->GetInterval(0.0f, 100.0f);
-    interval->SetEffect(wav_lib::WavEffects::HACH_LADA);
-
-    dst->WriteInterval(interval, 0.0f, false);
-    dst->Save();
+    TestFiles files;
+    const auto path = files.path("with-metadata.wav");
+    wav_fixture::write(path, {1, 2, 3, 4}, 4, 1, true);
+    auto wav = WavReader().OpenWav(path);
+    wav->WriteInterval(wav->GetInterval(0.0f, 0.75f), 0.25f, true);
+    wav->Save();
+    EXPECT_EQ(wav_fixture::read_samples(path), (std::vector<int16_t>{1, 1, 2, 3, 2, 3, 4}));
+    const auto bytes = wav_fixture::read_bytes(path);
+    EXPECT_EQ(std::string(bytes.begin() + 36, bytes.begin() + 40), "JUNK");
+    EXPECT_EQ(std::string(bytes.end() - 4, bytes.end()), "INFO");
 }
 
-TEST(WavLibTest, multyEffectsMix)
+TEST(WavFileTest, AppliesAnEffectToSyntheticSamples)
 {
-    auto src = wav_lib::WavFile::Open(WAV_LIB_MEDIA_DIR + "/Smoke.wav");
+    TestFiles files;
+    const auto path = files.path("signal.wav");
+    wav_fixture::write(path, {1000, 2000, -1000});
+    auto wav = WavReader().OpenWav(path);
+    const auto interval = wav->GetInterval(0, 1);
+    interval->SetEffect(WavEffects::BASS);
+    wav->WriteInterval(interval, 0);
+    wav->Save();
+    EXPECT_EQ(wav_fixture::read_samples(path), (std::vector<int16_t>{300, 840, 372}));
+}
 
-    auto dst = wav_lib::WavFile::Create(
-        WAV_LIB_TESTS_DIR + "/multyEffects.wav",
-        src->GetHeader().numChannels,
-        src->GetHeader().sampleRate,
-        src->GetHeader().bitsPerSample);
-
-    wav_lib::WavEffects effects[] = {
-        wav_lib::WavEffects::NORMAL,
-        wav_lib::WavEffects::BASS,
-        wav_lib::WavEffects::HACH_LADA,
-        wav_lib::WavEffects::RAISE_HIGH,
-        wav_lib::WavEffects::DISTORTION};
-
-    const float startOut = 55.0f;
-    const float len = 10.0f;
-
-    for (size_t i = 0; i < std::size(effects); ++i)
+TEST(WavFileTest, RejectsIncompatibleFormatsBeforeWriting)
+{
+    TestFiles files;
+    const auto path = files.path("destination.wav");
+    wav_fixture::write(path, {10, 20});
+    auto dest = WavReader().OpenWav(path);
+    const auto bytes = wav_fixture::read_bytes(path);
+    for (const auto &[rate, channels] : {std::pair{8u, uint16_t{1}}, std::pair{4u, uint16_t{2}}})
     {
-        auto interval = src->GetInterval(startOut + i * len, startOut + (i + 1) * len);
-        interval->SetEffect(effects[i]);
-        dst->WriteInterval(interval, i * len, false);
-        dst->Save();
-        dst->PrintInfo();
+        const auto source = files.path("source.wav");
+        wav_fixture::write(source, {40, 50}, rate, channels);
+        auto interval = WavReader().OpenWav(source)->GetInterval(0, 1);
+        EXPECT_THROW(dest->WriteInterval(interval, 3, true), OperationExc);
+        EXPECT_EQ(wav_fixture::read_bytes(path), bytes);
     }
 }
 
-TEST(WavLibTest, InsertEmptySpace)
+TEST(WavFileTest, RejectsTruncatedAndMisalignedAudio)
 {
-    const char *testFile = "test.bin";
+    TestFiles files;
+    const auto path = files.path("broken.wav");
+    wav_fixture::write(path, {1, 2, 3});
+    std::filesystem::resize_file(path, std::filesystem::file_size(path) - 2);
+    EXPECT_THROW(WavReader().OpenWav(path), WavException);
 
-    // Fill the source with nonzero bytes to distinguish it from the inserted space.
-    {
-        std::ofstream out(testFile, std::ios::binary);
-        ByteVector data(2 * 1024 * 1024, 1);
-        out.write((char *)data.data(), data.size());
-    }
-
-    std::fstream file(testFile, std::ios::in | std::ios::out | std::ios::binary);
-    ASSERT_TRUE(file.is_open());
-
-    bool res = insert_empty_space(file, 1024 * 1024, 512 * 1024);
-    ASSERT_TRUE(res);
-
-    file.seekg(0, std::ios::end);
-    std::streampos newSize = file.tellg();
-    EXPECT_EQ(newSize, 2 * 1024 * 1024 + 512 * 1024);
-
-    file.seekg(1024 * 1024);
-    ByteVector check(512 * 1024);
-    file.read((char *)check.data(), check.size());
-    for (auto b : check)
-    {
-        EXPECT_EQ(b, 0);
-    }
-
-    file.close();
-    std::remove(testFile);
+    wav_fixture::write(path, {1, 2, 3});
+    std::fstream raw(path, std::ios::binary | std::ios::in | std::ios::out);
+    raw.seekp(40);
+    write_uint32(raw, 5);
+    raw.close();
+    EXPECT_THROW(WavReader().OpenWav(path), WavException);
 }
 
-TEST(WavLibTest, IntervalInsert)
+TEST(WavFileTest, ChecksBoundsAndKeepsSourceAlive)
 {
-    const std::string smokePath = WAV_LIB_MEDIA_DIR + "/Smoke.wav";
-    const std::string alivePath = WAV_LIB_MEDIA_DIR + "/Alive.wav";
-    const std::string destPath = WAV_LIB_TESTS_DIR + "/SmokeWithInsert.wav";
+    TestFiles files;
+    const auto path = files.path("source.wav");
+    const auto output = files.path("output.wav");
+    wav_fixture::write(path, {50, 60});
+    auto wav = WavReader().OpenWav(path);
+    EXPECT_THROW(wav->GetInterval(-1, 2), OperationExc);
+    EXPECT_THROW(wav->GetInterval(0, std::numeric_limits<float>::quiet_NaN()), OperationExc);
+    EXPECT_THROW(wav->WriteInterval(wav->GetInterval(0, 1), -1), OperationExc);
+    EXPECT_THROW(wav->WriteInterval(wav->GetInterval(0, 1), std::numeric_limits<float>::max()), OperationExc);
 
-    if (std::filesystem::exists(destPath))
-        std::filesystem::remove(destPath);
+    auto empty = wav->GetInterval(3, 4);
+    auto interval = wav->GetInterval(0, 1);
+    wav.reset();
+    auto dest = WavReader().CreateWav(output, 1, 4);
+    dest->WriteInterval(empty, 10);
+    EXPECT_DOUBLE_EQ(dest->GetDurationSec(), 0);
+    dest->WriteInterval(interval, 0);
+    dest->Save();
+    EXPECT_EQ(wav_fixture::read_samples(output), (std::vector<int16_t>{50, 60}));
+}
 
-    auto smoke = wav_lib::WavFile::Open(smokePath);
-    auto alive = wav_lib::WavFile::Open(alivePath);
-
-    ASSERT_TRUE(smoke);
-    ASSERT_TRUE(alive);
-
-    auto dst = wav_lib::WavFile::Create(
-        destPath,
-        smoke->GetHeader().numChannels,
-        smoke->GetHeader().sampleRate,
-        smoke->GetHeader().bitsPerSample);
-
-    ASSERT_TRUE(dst);
-
+TEST(WavFileTest, UsesUnsignedMidpointForEightBitSilence)
+{
+    TestFiles files;
+    const auto source = files.path("source.wav");
+    const auto dest = files.path("destination.wav");
+    WavReader().CreateWav(source, 1, 4, 8);
     {
-        auto bg = smoke->GetInterval(0.0f, 1000);
-        dst->WriteInterval(bg, 0.0f, false);
+        std::fstream raw(source, std::ios::binary | std::ios::in | std::ios::out);
+        raw.seekp(4);
+        write_uint32(raw, 38);
+        raw.seekp(40);
+        write_uint32(raw, 1);
+        raw.put(static_cast<char>(255));
+        raw.put('\0');
     }
-
-    wav_lib::WavEffects effects[] = {
-        wav_lib::WavEffects::BASS,
-        wav_lib::WavEffects::DISTORTION,
-        wav_lib::WavEffects::RAISE_HIGH};
-
-    const float intervalLen = 10.0f;
-
-    for (int i = 0; i < 3; ++i)
-    {
-        float srcStart = i * intervalLen;
-        float srcEnd = srcStart + intervalLen;
-        float destPos = (i + 1) * intervalLen;
-
-        auto interval = alive->GetInterval(srcStart, srcEnd);
-        ASSERT_TRUE(interval);
-
-        interval->SetEffect(effects[i]);
-
-        dst->WriteInterval(interval, destPos, true);
-    }
-
-    dst->Save();
+    auto output = WavReader().CreateWav(dest, 1, 4, 8);
+    output->WriteInterval(WavReader().OpenWav(source)->GetInterval(0, 1), 0.5f);
+    output->Save();
+    const auto bytes = wav_fixture::read_bytes(dest);
+    ASSERT_EQ(bytes.size(), 48u);
+    EXPECT_EQ(static_cast<unsigned char>(bytes[44]), 128);
+    EXPECT_EQ(static_cast<unsigned char>(bytes[45]), 128);
+    EXPECT_EQ(static_cast<unsigned char>(bytes[46]), 255);
+    EXPECT_EQ(bytes[47], '\0');
 }

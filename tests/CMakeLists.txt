@@ -19,10 +19,24 @@ add_executable(sound_processor_tests
     cmd_commands_tests.cpp
     wav_tests.cpp
     file_parser_tests.cpp
+    wav_fixture.cpp
+    dsl_tests.cpp
 )
 target_include_directories(sound_processor_tests PRIVATE ../src ../src/libs)
 target_link_libraries(sound_processor_tests PRIVATE sound_processor_cli GTest::gtest_main)
 enable_project_warnings(sound_processor_tests)
 
 include(GoogleTest)
-gtest_discover_tests(sound_processor_tests WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+file(GLOB_RECURSE parser_fixtures RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests_data/file_parser/*")
+foreach(fixture IN LISTS parser_fixtures)
+    string(REPLACE "tests_data/" "fixtures/" destination "${fixture}")
+    configure_file("${fixture}" "${destination}" COPYONLY)
+endforeach()
+gtest_discover_tests(sound_processor_tests WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+add_test(NAME CliIntegration
+    COMMAND "${CMAKE_COMMAND}"
+        "-DCLI=$<TARGET_FILE:sound_processor>"
+        "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli-integration"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cli_integration.cmake"
+)

@@ -1,7 +1,8 @@
 #include "command_executor/cmd_commands.hpp"
 
 #include "cmd_parser/cmd_parser.hpp"
-#include "test_paths.hpp"
+#include "test_files.hpp"
+#include "wav_fixture.hpp"
 #include "wav/wav.hpp"
 
 #include <filesystem>
@@ -15,10 +16,8 @@ using namespace executor;
 
 TEST(CmdCreateWavTest, CreateEmptyWavFile)
 {
-    const std::string path = "test_empty.wav";
-
-    if (std::filesystem::exists(path))
-        std::filesystem::remove(path);
+    TestFiles files;
+    const auto path = files.path("empty.wav");
 
     Args args;
     args.emplace_back(path);
@@ -32,16 +31,14 @@ TEST(CmdCreateWavTest, CreateEmptyWavFile)
 
     EXPECT_FLOAT_EQ(created->GetDurationSec(), 0.0f);
 
-    std::filesystem::remove(path);
 }
 
 TEST(CmdMixTest, TwoIntervalsTotalDuration30Sec)
 {
-    const std::string srcPath = WAV_LIB_MEDIA_DIR + "/Alive.wav";
-    const std::string dstPath = WAV_LIB_TESTS_DIR + "/Mix30sec.wav";
-
-    if (std::filesystem::exists(dstPath))
-        std::filesystem::remove(dstPath);
+    TestFiles files;
+    const auto srcPath = files.path("source.wav");
+    const auto dstPath = files.path("output.wav");
+    wav_fixture::write(srcPath, std::vector<int16_t>(40, 100), 1);
 
     WavReader reader;
     auto src = reader.OpenWav(srcPath);
@@ -72,7 +69,6 @@ TEST(CmdMixTest, TwoIntervalsTotalDuration30Sec)
     auto result = reader.OpenWav(dstPath);
     ASSERT_TRUE(result);
 
-    EXPECT_FLOAT_EQ(result->GetDurationSec(), 30.0f);
-
-    std::filesystem::remove(dstPath);
+    EXPECT_DOUBLE_EQ(result->GetDurationSec(), 30.0);
+    EXPECT_EQ(wav_fixture::read_samples(dstPath), std::vector<int16_t>(30, 100));
 }
